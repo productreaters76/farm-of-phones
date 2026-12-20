@@ -1,4 +1,5 @@
 import type {
+  DeviceInspectResponse,
   DeviceSnapshot,
   RunState,
   ScenarioDetail,
@@ -33,6 +34,11 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify({ serial }),
     }),
+
+  inspectDevice: (deviceId: string) =>
+    requestJson<DeviceInspectResponse>(
+      `/api/devices/${encodeURIComponent(deviceId)}/inspect`
+    ),
 
   resetDevice: (deviceId: string) =>
     requestJson<{ status: string }>(`/api/devices/${encodeURIComponent(deviceId)}/reset`, {

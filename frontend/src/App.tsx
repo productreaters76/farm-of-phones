@@ -5,9 +5,11 @@ import { ExecutionLogPanel } from "./components/ExecutionLogPanel";
 import { RunControlsBar } from "./components/RunControlsBar";
 import { ScenarioEditorPanel } from "./components/ScenarioEditorPanel";
 import {
+  buildYamlStepFromInspectedTarget,
   decodePfvfFrame,
   type DecodedPfvfFrame,
   type DeviceSnapshot,
+  type InspectedTarget,
   type MotoricsOverlay,
   type RunLogEntry,
   type RunState,
@@ -16,6 +18,14 @@ import {
   type TouchPoint,
   type UiBounds,
 } from "./types/protocol";
+
+function boundsContains(b: UiBounds, x: number, y: number): boolean {
+  return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+}
+
+function boundsArea(b: UiBounds): number {
+  return Math.max(1, b.right - b.left) * Math.max(1, b.bottom - b.top);
+}
 
 export const App: React.FC = () => {
   const [devices, setDevices] = useState<DeviceSnapshot[]>([]);
@@ -35,6 +45,8 @@ export const App: React.FC = () => {
   const [latestFrame, setLatestFrame] = useState<DecodedPfvfFrame | null>(null);
   const [overlay, setOverlay] = useState<MotoricsOverlay | null>(null);
   const [showOverlay, setShowOverlay] = useState<boolean>(true);
+  const [inspectorMode, setInspectorMode] = useState<boolean>(false);
+  const [inspectedTarget, setInspectedTarget] = useState<InspectedTarget | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -222,6 +234,7 @@ export const App: React.FC = () => {
     if (!selectedDeviceId) return;
     await apiClient.resetDevice(selectedDeviceId);
     setOverlay(null);
+    setInspectedTarget(null);
   };
 
   const handleConnectAdb = async (e: React.FormEvent) => {
@@ -238,6 +251,59 @@ export const App: React.FC = () => {
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  const handleInspectPoint = async (x: number, y: number) => {
+    if (!selectedDeviceId) return;
+    setErrorBanner(null);
+    try {
+      const res = await apiClient.inspectDevice(selectedDeviceId);
+      const matchingUi = res.hierarchy.nodes
+        .filter((n) => boundsContains(n.bounds, x, y) && (n.resource_id || n.text || n.content_desc))
+        .sort((a, b) => boundsArea(a.bounds) - boundsArea(b.bounds));
+
+      if (matchingUi.length > 0) {
+        const best = matchingUi[0];
+        setInspectedTarget({
+          source: "ui_tree",
+          label: best.text || best.content_desc || best.resource_id || best.node_id,
+          resourceId: best.resource_id,
+          text: best.text || best.content_desc,
+          bounds: best.bounds,
+        });
+        return;
+      }
+
+      const matchingOcr = res.ocr_blocks
+        .filter((b) => boundsContains(b.bounds, x, y))
+        .sort((a, b) => boundsArea(a.bounds) - boundsArea(b.bounds));
+
+      if (matchingOcr.length > 0) {
+        const bestOcr = matchingOcr[0];
+        setInspectedTarget({
+          source: "ocr",
+          label: bestOcr.text,
+          resourceId: "",
+          text: bestOcr.text,
+          bounds: bestOcr.bounds,
+        });
+      }
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleInsertInspectedStep = (target: InspectedTarget) => {
+    const existingStepMatches = rawScenarioText.match(/^\s*-\s+id:/gm);
+    const nextStepNum = (existingStepMatches ? existingStepMatches.length : 0) + 1;
+    const yamlBlock = buildYamlStepFromInspectedTarget(target, nextStepNum);
+    const base = rawScenarioText.trimEnd();
+    const updated = base ? `${base}\n\n${yamlBlock}\n` : `${yamlBlock}\n`;
+    setRawScenarioText(updated);
+    setValidationNotice({
+      valid: true,
+      message: `Добавлен шаг «${target.label}» в текст YAML-сценария.`,
+    });
   };
 
   const sendManualTap = (x: number, y: number) => {
@@ -257,7 +323,7 @@ export const App: React.FC = () => {
       <header className="topbar">
         <div className="brand">
           <h1>PhoneFarm — Универсальный Дашборд Управления Смартфонами</h1>
-          <span className="protocol-tag">Протокол PFDP/1.0 • Human Motorics</span>
+          <span className="protocol-tag">Протокол PFDP/1.0 • WebCodecs H.264 • UI + OCR</span>
         </div>
 
         <div className="device-bar">
@@ -299,6 +365,14 @@ export const App: React.FC = () => {
           overlay={overlay}
           showOverlay={showOverlay}
           onToggleOverlay={setShowOverlay}
+          inspectorMode={inspectorMode}
+          onToggleInspectorMode={(next) => {
+            setInspectorMode(next);
+            if (!next) setInspectedTarget(null);
+          }}
+          inspectedTarget={inspectedTarget}
+          onInspectPoint={(x, y) => void handleInspectPoint(x, y)}
+          onInsertInspectedStep={handleInsertInspectedStep}
           onManualTap={sendManualTap}
           onManualSwipe={sendManualSwipe}
         />

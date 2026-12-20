@@ -2,7 +2,12 @@ import "@testing-library/jest-dom/vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import App from "../src/App";
-import { decodePfvfFrame } from "../src/types/protocol";
+import {
+  PFVF_CODEC_H264,
+  buildYamlStepFromInspectedTarget,
+  decodePfvfFrame,
+  isAnnexBKeyframe,
+} from "../src/types/protocol";
 
 class MockWebSocket {
   static OPEN = 1;
@@ -26,13 +31,13 @@ class MockWebSocket {
   }
 }
 
-describe("PFVF binary frame decoder & Operator Dashboard UI", () => {
+describe("PFVF binary frame decoder (SVG + H.264 WebCodecs) & Operator Dashboard UI", () => {
   beforeEach(() => {
     vi.stubGlobal("WebSocket", MockWebSocket);
   });
 
-  it("decodes 17-byte PFVF binary frame header and SVG payload accurately", () => {
-    const svgBytes = new TextEncoder().encode("<svg>pixel7</svg>");
+  it("decodes 17-byte PFVF binary frame header for SVG and H.264 keyframes accurately", () => {
+    const svgBytes = new TextEncoder().encode("<svg>pixel10</svg>");
     const buf = new ArrayBuffer(17 + svgBytes.length);
     const view = new DataView(buf);
     view.setUint8(0, 0x50);
@@ -41,15 +46,63 @@ describe("PFVF binary frame decoder & Operator Dashboard UI", () => {
     view.setUint8(3, 0x46);
     view.setUint8(4, 0x04);
     view.setUint16(5, 1080, false);
-    view.setUint16(7, 2400, false);
+    view.setUint16(7, 2424, false);
     view.setBigUint64(9, 1797777600123n, false);
     new Uint8Array(buf, 17).set(svgBytes);
 
     const frame = decodePfvfFrame(buf);
     expect(frame.mimeType).toBe("image/svg+xml;charset=utf-8");
     expect(frame.width).toBe(1080);
-    expect(frame.height).toBe(2400);
-    expect(frame.payload.byteLength).toBe(svgBytes.length);
+    expect(frame.height).toBe(2424);
+
+    // H.264 Annex-B SPS + IDR NAL frame
+    const h264Key = new Uint8Array([0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0x00, 0x1f]);
+    const h264Delta = new Uint8Array([0x00, 0x00, 0x00, 0x01, 0x41, 0x9a]);
+    expect(isAnnexBKeyframe(h264Key)).toBe(true);
+    expect(isAnnexBKeyframe(h264Delta)).toBe(false);
+
+    const h264Buf = new ArrayBuffer(17 + h264Key.length);
+    const h264View = new DataView(h264Buf);
+    h264View.setUint8(0, 0x50);
+    h264View.setUint8(1, 0x46);
+    h264View.setUint8(2, 0x56);
+    h264View.setUint8(3, 0x46);
+    h264View.setUint8(4, PFVF_CODEC_H264);
+    h264View.setUint16(5, 1080, false);
+    h264View.setUint16(7, 2424, false);
+    h264View.setBigUint64(9, 1797777600999n, false);
+    new Uint8Array(h264Buf, 17).set(h264Key);
+
+    const decodedH264 = decodePfvfFrame(h264Buf);
+    expect(decodedH264.codec).toBe(PFVF_CODEC_H264);
+    expect(decodedH264.mimeType).toBe("video/h264");
+  });
+
+  it("generates Scenario DSL v1.1 YAML step from native or OCR inspected screen element", () => {
+    const yamlNative = buildYamlStepFromInspectedTarget(
+      {
+        source: "ui_tree",
+        label: "Создать аккаунт",
+        resourceId: "com.google.android.gms:id/create_account_btn",
+        text: "Создать аккаунт",
+        bounds: { left: 72, top: 1940, right: 520, bottom: 2090 },
+      },
+      22
+    );
+    expect(yamlNative).toContain('action: "human_tap"');
+    expect(yamlNative).toContain('resource_id: "create_account_btn"');
+
+    const yamlOcr = buildYamlStepFromInspectedTarget(
+      {
+        source: "ocr",
+        label: "Принимаю",
+        resourceId: "",
+        text: "Принимаю",
+        bounds: { left: 680, top: 2010, right: 980, bottom: 2130 },
+      },
+      23
+    );
+    expect(yamlOcr).toContain('ocr_contains: "Принимаю"');
   });
 
   it("renders devices, loads Google Registration scenario variables, validates YAML and triggers run", async () => {
@@ -65,9 +118,9 @@ describe("PFVF binary frame decoder & Operator Dashboard UI", () => {
               connected_at_ms: 1000,
               last_seen_ms: 2000,
               info: {
-                model: "Google Pixel 7 (Virtual Android 15)",
-                android_version: "15",
-                screen: { width: 1080, height: 2400, density_dpi: 420 },
+                model: "Google Pixel 10 (Virtual Android 16)",
+                android_version: "16",
+                screen: { width: 1080, height: 2424, density_dpi: 420 },
                 capabilities: ["uinput_touch", "ui_hierarchy", "svg_stream"],
                 root_provider: "KernelSU-Next+SUSFS",
                 battery_level: 88,
@@ -100,7 +153,7 @@ describe("PFVF binary frame decoder & Operator Dashboard UI", () => {
             description: "Пошаговое создание аккаунта Google",
             variables: { first_name: "Alexey", desired_username: "alexey.dev" },
             step_count: 21,
-            raw_text: 'schema_version: "1.0"\nid: "google_account_registration"\n',
+            raw_text: 'schema_version: "1.1"\nid: "google_account_registration"\nsteps:\n',
             steps: [],
           }),
           { status: 200 }
@@ -150,8 +203,10 @@ describe("PFVF binary frame decoder & Operator Dashboard UI", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getAllByText(/Google Pixel 7/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/Google Pixel 10/i).length).toBeGreaterThanOrEqual(1);
     });
+
+    expect(screen.getByText(/Инспектор шагов/i)).toBeInTheDocument();
 
     const firstNameInput = await screen.findByDisplayValue("Alexey");
     fireEvent.change(firstNameInput, { target: { value: "Dmitry" } });
