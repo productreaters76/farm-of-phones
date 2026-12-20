@@ -1,0 +1,40 @@
+services:
+  phonefarm-core:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: phonefarm-runtime:local
+    labels:
+      com.phonefarm.managed: "true"
+      com.phonefarm.track: "phone_free"
+    environment:
+      PHONEFARM_BIND_HOST: "0.0.0.0"
+      PHONEFARM_PORT: "8000"
+      PHONEFARM_NODE_LABEL: "${PHONEFARM_NODE_LABEL:-phone-free-node}"
+      PHONEFARM_AGENT_TOKEN: "${PHONEFARM_AGENT_TOKEN:-}"
+    ports:
+      - "${PHONEFARM_PORT:-8765}:8000"
+    networks:
+      - phonefarm_virt_net
+
+  phonefarm-virtual-android:
+    image: phonefarm-runtime:local
+    labels:
+      com.phonefarm.managed: "true"
+      com.phonefarm.track: "phone_free"
+    depends_on:
+      - phonefarm-core
+    environment:
+      PHONEFARM_SERVER_WS_URL: "ws://phonefarm-core:8000/ws/device"
+      PHONEFARM_DEVICE_ID: "${PHONEFARM_VIRTUAL_DEVICE_ID:-virtual-pixel10-01}"
+      PHONEFARM_DEVICE_MODEL: "${PHONEFARM_VIRTUAL_DEVICE_MODEL:-Google Pixel 10 (Phone-Free Android 16)}"
+      PHONEFARM_AGENT_TOKEN: "${PHONEFARM_AGENT_TOKEN:-}"
+      PHONEFARM_DELAY_SCALE: "${PHONEFARM_DELAY_SCALE:-0.35}"
+    command: ["python", "-m", "phonefarm.simulator.agent"]
+    networks:
+      - phonefarm_virt_net
+
+networks:
+  phonefarm_virt_net:
+    labels:
+      com.phonefarm.managed: "true"
