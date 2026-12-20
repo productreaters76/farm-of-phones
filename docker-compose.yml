@@ -1,0 +1,43 @@
+name: phonefarm
+
+services:
+  phonefarm-core:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: phonefarm-runtime:local
+    container_name: phonefarm-core
+    labels:
+      com.phonefarm.managed: "true"
+    ports:
+      - "127.0.0.1:${PHONEFARM_PORT:-8765}:8000"
+    environment:
+      PHONEFARM_SCENARIOS_DIR: /app/scenarios
+      PHONEFARM_STATIC_DIR: /app/frontend/dist
+    networks:
+      - phonefarm_net
+
+  phonefarm-device-sim:
+    image: phonefarm-runtime:local
+    container_name: phonefarm-device-sim
+    depends_on:
+      - phonefarm-core
+    labels:
+      com.phonefarm.managed: "true"
+    command:
+      - python
+      - -m
+      - phonefarm.simulator.agent
+      - --server-url
+      - ws://phonefarm-core:8000/ws/device
+      - --device-id
+      - sim-pixel7-01
+      - --delay-scale
+      - "0.25"
+    networks:
+      - phonefarm_net
+
+networks:
+  phonefarm_net:
+    labels:
+      com.phonefarm.managed: "true"
