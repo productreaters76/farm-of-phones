@@ -1,4 +1,4 @@
-"""DeviceRegistry managing active DeviceDrivers and live PFVF video frame pub/sub."""
+"""DeviceRegistry managing active DeviceDrivers, DAL providers, and live PFVF streams."""
 
 from __future__ import annotations
 
@@ -6,16 +6,23 @@ import asyncio
 from collections import defaultdict
 from typing import Any
 
-from phonefarm.dal.base import DeviceDriver, DeviceSnapshot
+from phonefarm.dal.base import DeviceDriver, DeviceProvider, DeviceSnapshot
 
 
 class DeviceRegistry:
-    """Thread/coroutine-safe registry of connected devices and real-time frame/event streams."""
+    """Coroutine-safe registry of connected devices, DAL providers, and real-time streams."""
 
     def __init__(self) -> None:
         self._devices: dict[str, DeviceDriver] = {}
+        self._providers: dict[str, DeviceProvider] = {}
         self._frame_subscribers: dict[str, set[asyncio.Queue[bytes]]] = defaultdict(set)
         self._event_subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+
+    def register_provider(self, provider: DeviceProvider) -> None:
+        self._providers[provider.provider_kind] = provider
+
+    def get_provider(self, kind: str) -> DeviceProvider | None:
+        return self._providers.get(kind)
 
     def register(self, driver: DeviceDriver) -> None:
         self._devices[driver.device_id] = driver

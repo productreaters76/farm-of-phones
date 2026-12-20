@@ -18,6 +18,7 @@ from phonefarm.domain.pfdp import (
     PfvfCodec,
     ScreenHierarchyPayload,
     ScreenInfo,
+    SystemKeyName,
     TouchPathCommandPayload,
     TypeSequenceCommandPayload,
     UiBounds,
@@ -28,6 +29,11 @@ from phonefarm.domain.pfdp import (
 _BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 _WM_SIZE_RE = re.compile(r"(\d+)x(\d+)")
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_KEYCODE_MAP: dict[SystemKeyName, str] = {
+    "back": "KEYCODE_BACK",
+    "enter": "KEYCODE_ENTER",
+    "home": "KEYCODE_HOME",
+}
 
 
 class AdbExecutor(Protocol):
@@ -302,13 +308,19 @@ class AdbDeviceDriver(DeviceDriver):
             duration_ms=elapsed,
         )
 
-    async def reset_state(self) -> AckResponsePayload:
-        await self._executor.run_adb(self.serial, "shell", "input", "keyevent", "KEYCODE_HOME")
+    async def press_key(self, key: SystemKeyName) -> AckResponsePayload:
+        t0 = time.monotonic()
+        keycode = _KEYCODE_MAP[key]
+        await self._executor.run_adb(self.serial, "shell", "input", "keyevent", keycode)
+        elapsed = int((time.monotonic() - t0) * 1000)
         return AckResponsePayload(
             correlation_id=str(uuid.uuid4()),
             status="ok",
-            duration_ms=25,
+            duration_ms=elapsed,
         )
+
+    async def reset_state(self) -> AckResponsePayload:
+        return await self.press_key("home")
 
     async def close(self) -> None:
         if self._stream_task is not None:

@@ -1,4 +1,4 @@
-"""ScenarioRunner FSM executing Scenario DSL v1 steps through HumanMotoricsSynthesizer."""
+"""ScenarioRunner FSM executing Scenario DSL v1/v1.1 steps with UI + OCR hybrid resolution."""
 
 from __future__ import annotations
 
@@ -20,12 +20,14 @@ from phonefarm.domain.scenario import (
     HumanTypeStep,
     LaunchAppStep,
     PauseForOperatorStep,
+    PressKeyStep,
     ScenarioDefinition,
     ScenarioStep,
     WaitForElementStep,
     render_template,
 )
 from phonefarm.motorics.synthesizer import HumanMotoricsSynthesizer
+from phonefarm.vision.ocr import LocalPfvfOcrEngine, OcrEngine
 
 RunStatus = Literal[
     "running",
@@ -72,12 +74,14 @@ class _ActiveRunContext:
         driver: DeviceDriver,
         scenario: ScenarioDefinition,
         registry: DeviceRegistry,
+        ocr_engine: OcrEngine,
         delay_scale: float,
     ) -> None:
         self.state = state
         self.driver = driver
         self.scenario = scenario
         self.registry = registry
+        self.ocr_engine = ocr_engine
         self.delay_scale = max(0.0, delay_scale)
         self.synth = HumanMotoricsSynthesizer(profile=scenario.human_profile)
         self.resume_event = asyncio.Event()
@@ -151,12 +155,46 @@ class _ActiveRunContext:
                 if rendered.matches(node):
                     return node
 
+            if rendered.uses_ocr() and self.driver.latest_frame is not None:
+                ocr_blocks = self.ocr_engine.extract_text_blocks(self.driver.latest_frame)
+                for idx, block in enumerate(ocr_blocks):
+                    if rendered.matches_ocr_text(block.text):
+                        return UiNode(
+                            node_id=f"ocr_{idx}",
+                            class_name="vision.OcrTextBlock",
+                            text=block.text,
+                            clickable=True,
+                            bounds=block.bounds,
+                        )
+
             if time.monotonic() >= deadline:
                 raise TimeoutError(
                     f"Элемент не найден за {timeout_ms} мс ({rendered.describe_ru()}) "
                     f"на шаге «{step_id}»"
                 )
             await asyncio.sleep(poll_sec)
+
+    async def _resolve_or_skip_optional(
+        self,
+        *,
+        selector: ElementSelector,
+        timeout_ms: int,
+        step_id: str,
+        optional: bool,
+        idx: int,
+    ) -> UiNode | None:
+        try:
+            return await self.wait_for_element(selector, timeout_ms, step_id)
+        except TimeoutError:
+            if optional:
+                self.add_log(
+                    "info",
+                    f"[{idx + 1}/{self.state.total_steps}] Опциональный шаг «{step_id}» пропущен "
+                    f"(элемент не появился за {timeout_ms} мс)",
+                    step_id,
+                )
+                return None
+            raise
 
     async def execute_step(self, idx: int, step: ScenarioStep) -> None:
         await self.checkpoint()
@@ -186,70 +224,90 @@ class _ActiveRunContext:
         elif isinstance(step, WaitForElementStep):
             sel_desc = step.selector.render(self.state.variables).describe_ru()
             self.add_log("info", f"[{idx + 1}/{self.state.total_steps}] Ожидание элемента ({sel_desc})", step.id)
-            await self.wait_for_element(step.selector, step.timeout_ms, step.id)
+            await self._resolve_or_skip_optional(
+                selector=step.selector,
+                timeout_ms=step.timeout_ms,
+                step_id=step.id,
+                optional=step.optional,
+                idx=idx,
+            )
 
         elif isinstance(step, HumanTapStep):
-            node = await self.wait_for_element(step.selector, step.timeout_ms, step.id)
-            fitts_ms = self.synth.compute_fitts_delay_ms(target=node.bounds)
-            await self.scaled_sleep_ms(fitts_ms)
-            await self.checkpoint()
+            node = await self._resolve_or_skip_optional(
+                selector=step.selector,
+                timeout_ms=step.timeout_ms,
+                step_id=step.id,
+                optional=step.optional,
+                idx=idx,
+            )
+            if node is not None:
+                fitts_ms = self.synth.compute_fitts_delay_ms(target=node.bounds)
+                await self.scaled_sleep_ms(fitts_ms)
+                await self.checkpoint()
 
-            touch_cmd = self.synth.synthesize_tap(node.bounds)
-            pt0 = touch_cmd.points[0]
-            self.registry.publish_event(
-                {
-                    "event": "run.step.motorics",
-                    "run_id": self.state.run_id,
-                    "device_id": self.state.device_id,
-                    "step_id": step.id,
-                    "gesture_kind": "tap",
-                    "fitts_delay_ms": fitts_ms,
-                    "target_bounds": node.bounds.model_dump(),
-                    "points": [p.model_dump() for p in touch_cmd.points],
-                }
-            )
-            self.add_log(
-                "info",
-                f"[{idx + 1}/{self.state.total_steps}] Живое касание «{node.text or step.id}» "
-                f"в ({pt0.x:.0f}, {pt0.y:.0f}), реакция Фиттса {fitts_ms} мс",
-                step.id,
-            )
-            await self.driver.send_touch_path(touch_cmd)
+                touch_cmd = self.synth.synthesize_tap(node.bounds)
+                pt0 = touch_cmd.points[0]
+                self.registry.publish_event(
+                    {
+                        "event": "run.step.motorics",
+                        "run_id": self.state.run_id,
+                        "device_id": self.state.device_id,
+                        "step_id": step.id,
+                        "gesture_kind": "tap",
+                        "fitts_delay_ms": fitts_ms,
+                        "target_bounds": node.bounds.model_dump(),
+                        "points": [p.model_dump() for p in touch_cmd.points],
+                    }
+                )
+                self.add_log(
+                    "info",
+                    f"[{idx + 1}/{self.state.total_steps}] Живое касание «{node.text or step.id}» "
+                    f"в ({pt0.x:.0f}, {pt0.y:.0f}), реакция Фиттса {fitts_ms} мс",
+                    step.id,
+                )
+                await self.driver.send_touch_path(touch_cmd)
 
         elif isinstance(step, HumanTypeStep):
-            node = await self.wait_for_element(step.selector, step.timeout_ms, step.id)
-            fitts_ms = self.synth.compute_fitts_delay_ms(target=node.bounds)
-            await self.scaled_sleep_ms(fitts_ms)
-            await self.checkpoint()
-
-            focus_tap = self.synth.synthesize_tap(node.bounds)
-            self.registry.publish_event(
-                {
-                    "event": "run.step.motorics",
-                    "run_id": self.state.run_id,
-                    "device_id": self.state.device_id,
-                    "step_id": step.id,
-                    "gesture_kind": "tap",
-                    "fitts_delay_ms": fitts_ms,
-                    "target_bounds": node.bounds.model_dump(),
-                    "points": [p.model_dump() for p in focus_tap.points],
-                }
+            node = await self._resolve_or_skip_optional(
+                selector=step.selector,
+                timeout_ms=step.timeout_ms,
+                step_id=step.id,
+                optional=step.optional,
+                idx=idx,
             )
-            await self.driver.send_touch_path(focus_tap)
-            await self.scaled_sleep_ms(140)
-            await self.checkpoint()
+            if node is not None:
+                fitts_ms = self.synth.compute_fitts_delay_ms(target=node.bounds)
+                await self.scaled_sleep_ms(fitts_ms)
+                await self.checkpoint()
 
-            rendered_text = render_template(step.text, self.state.variables)
-            type_cmd = self.synth.synthesize_typing(rendered_text)
-            is_secret = "pass" in (step.selector.resource_id or "").lower()
-            preview = "•" * len(rendered_text) if is_secret else rendered_text
-            self.add_log(
-                "info",
-                f"[{idx + 1}/{self.state.total_steps}] Посимвольный ввод «{preview}» "
-                f"({len(type_cmd.keystrokes)} нажатий)",
-                step.id,
-            )
-            await self.driver.send_type_sequence(type_cmd)
+                focus_tap = self.synth.synthesize_tap(node.bounds)
+                self.registry.publish_event(
+                    {
+                        "event": "run.step.motorics",
+                        "run_id": self.state.run_id,
+                        "device_id": self.state.device_id,
+                        "step_id": step.id,
+                        "gesture_kind": "tap",
+                        "fitts_delay_ms": fitts_ms,
+                        "target_bounds": node.bounds.model_dump(),
+                        "points": [p.model_dump() for p in focus_tap.points],
+                    }
+                )
+                await self.driver.send_touch_path(focus_tap)
+                await self.scaled_sleep_ms(140)
+                await self.checkpoint()
+
+                rendered_text = render_template(step.text, self.state.variables)
+                type_cmd = self.synth.synthesize_typing(rendered_text)
+                is_secret = "pass" in (step.selector.resource_id or "").lower()
+                preview = "•" * len(rendered_text) if is_secret else rendered_text
+                self.add_log(
+                    "info",
+                    f"[{idx + 1}/{self.state.total_steps}] Посимвольный ввод «{preview}» "
+                    f"({len(type_cmd.keystrokes)} нажатий)",
+                    step.id,
+                )
+                await self.driver.send_type_sequence(type_cmd)
 
         elif isinstance(step, HumanSwipeStep):
             read_ms = self.synth.compute_reading_pause_ms()
@@ -281,13 +339,31 @@ class _ActiveRunContext:
             )
             await self.driver.send_touch_path(swipe_cmd)
 
-        elif isinstance(step, AssertElementStep):
-            node = await self.wait_for_element(step.selector, step.timeout_ms, step.id)
+        elif isinstance(step, PressKeyStep):
+            pause_ms = self.synth.compute_reading_pause_ms()
+            await self.scaled_sleep_ms(pause_ms)
+            await self.checkpoint()
             self.add_log(
-                "success",
-                f"[{idx + 1}/{self.state.total_steps}] Проверка пройдена: найден элемент «{node.text or node.node_id}»",
+                "info",
+                f"[{idx + 1}/{self.state.total_steps}] Нажатие системной клавиши «{step.key}»",
                 step.id,
             )
+            await self.driver.press_key(step.key)
+
+        elif isinstance(step, AssertElementStep):
+            node = await self._resolve_or_skip_optional(
+                selector=step.selector,
+                timeout_ms=step.timeout_ms,
+                step_id=step.id,
+                optional=step.optional,
+                idx=idx,
+            )
+            if node is not None:
+                self.add_log(
+                    "success",
+                    f"[{idx + 1}/{self.state.total_steps}] Проверка пройдена: найден элемент «{node.text or node.node_id}»",
+                    step.id,
+                )
 
         elif isinstance(step, PauseForOperatorStep):
             msg = render_template(step.message, self.state.variables)
@@ -343,8 +419,13 @@ class _ActiveRunContext:
 class RunManager:
     """Coordinates active and historical scenario executions across devices."""
 
-    def __init__(self, registry: DeviceRegistry) -> None:
+    def __init__(
+        self,
+        registry: DeviceRegistry,
+        ocr_engine: OcrEngine | None = None,
+    ) -> None:
         self._registry = registry
+        self._ocr_engine: OcrEngine = ocr_engine or LocalPfvfOcrEngine()
         self._runs: dict[str, _ActiveRunContext] = {}
         self._device_active_run: dict[str, str] = {}
 
@@ -397,6 +478,7 @@ class RunManager:
             driver=driver,
             scenario=scenario,
             registry=self._registry,
+            ocr_engine=self._ocr_engine,
             delay_scale=delay_scale,
         )
         self._runs[run_id] = ctx

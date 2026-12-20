@@ -16,6 +16,7 @@ from phonefarm.domain.pfdp import (
     AckResponsePayload,
     AppLaunchCommandPayload,
     DeviceHeartbeatPayload,
+    KeyEventCommandPayload,
     PfdpEnvelope,
     PfdpMessageType,
     RequestHierarchyCommandPayload,
@@ -38,13 +39,17 @@ class SimulatorWsAgent:
         *,
         server_ws_url: str,
         device_id: str = "sim-pixel7-01",
+        device_model: str = "",
         realtime_delays: bool = True,
         delay_scale: float = 1.0,
+        agent_token: str = "",
     ) -> None:
         self.server_ws_url = server_ws_url
         self.state = VirtualAndroidStateMachine(device_id=device_id)
+        self.device_model = device_model.strip()
         self.realtime_delays = realtime_delays
         self.delay_scale = max(0.0, delay_scale)
+        self.agent_token = agent_token
         self._stop_event = asyncio.Event()
         self._started_monotonic = time.monotonic()
 
@@ -105,6 +110,11 @@ class SimulatorWsAgent:
             if not self.realtime_delays:
                 await ws.send(self.state.render_pfvf_frame())
 
+        elif isinstance(parsed, KeyEventCommandPayload):
+            if parsed.key == "home":
+                self.state.reset()
+            await ws.send(self.state.render_pfvf_frame())
+
         elif isinstance(parsed, ResetStateCommandPayload):
             self.state.reset()
             await ws.send(self.state.render_pfvf_frame())
@@ -124,11 +134,25 @@ class SimulatorWsAgent:
         await ws.send(ack_env.model_dump_json())
 
     async def run_once(self) -> None:
-        async with websockets.connect(self.server_ws_url, max_size=8 * 1024 * 1024) as ws:
+        headers: dict[str, str] = {}
+        if self.agent_token:
+            headers["Authorization"] = f"Bearer {self.agent_token}"
+        async with websockets.connect(
+            self.server_ws_url,
+            max_size=8 * 1024 * 1024,
+            additional_headers=headers,
+        ) as ws:
+            hello_payload = self.state.build_hello()
+            if self.device_model:
+                hello_payload = hello_payload.model_copy(update={"model": self.device_model})
+            elif "pixel10" in self.state.device_id.lower():
+                hello_payload = hello_payload.model_copy(
+                    update={"model": "Google Pixel 10 (Phone-Free Android 16)", "android_version": "16"}
+                )
             hello_env = build_envelope(
                 device_id=self.state.device_id,
                 msg_type=PfdpMessageType.EVENT_DEVICE_HELLO,
-                payload=self.state.build_hello(),
+                payload=hello_payload,
             )
             await ws.send(hello_env.model_dump_json())
             await self._send_state_snapshot(ws)
@@ -171,6 +195,10 @@ def main() -> None:
         default=os.environ.get("PHONEFARM_DEVICE_ID", "sim-pixel7-01"),
     )
     parser.add_argument(
+        "--device-model",
+        default=os.environ.get("PHONEFARM_DEVICE_MODEL", ""),
+    )
+    parser.add_argument(
         "--delay-scale",
         type=float,
         default=float(os.environ.get("PHONEFARM_DELAY_SCALE", "1.0")),
@@ -180,8 +208,10 @@ def main() -> None:
     agent = SimulatorWsAgent(
         server_ws_url=args.server_url,
         device_id=args.device_id,
+        device_model=args.device_model,
         realtime_delays=args.delay_scale > 0.0,
         delay_scale=args.delay_scale,
+        agent_token=os.environ.get("PHONEFARM_AGENT_TOKEN", "").strip(),
     )
     asyncio.run(agent.run_forever())
 

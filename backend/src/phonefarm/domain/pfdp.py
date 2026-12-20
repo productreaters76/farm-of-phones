@@ -16,6 +16,8 @@ PFVF_MAGIC = b"PFVF"
 PFVF_HEADER_STRUCT = struct.Struct(">4sBHHQ")  # 4 + 1 + 2 + 2 + 8 = 17 bytes
 PFVF_HEADER_SIZE = PFVF_HEADER_STRUCT.size
 
+SystemKeyName = Literal["back", "enter", "home"]
+
 
 class PfdpMessageType(StrEnum):
     """Supported PFDP/1.0 message types between Core Server and Device Agent."""
@@ -28,6 +30,7 @@ class PfdpMessageType(StrEnum):
     COMMAND_SCREEN_REQUEST_HIERARCHY = "command.screen.request_hierarchy"
     COMMAND_INPUT_TOUCH_PATH = "command.input.touch_path"
     COMMAND_INPUT_TYPE_SEQUENCE = "command.input.type_sequence"
+    COMMAND_INPUT_KEY_EVENT = "command.input.key_event"
     COMMAND_DEVICE_RESET_STATE = "command.device.reset_state"
 
     RESPONSE_ACK = "response.ack"
@@ -51,6 +54,7 @@ class DeviceHelloPayload(BaseModel):
     root_provider: str | None = None
     battery_level: int = Field(default=100, ge=0, le=100)
     current_package: str = ""
+    node_origin: str = "local"
 
 
 class DeviceHeartbeatPayload(BaseModel):
@@ -153,6 +157,12 @@ class TypeSequenceCommandPayload(BaseModel):
     keystrokes: list[KeystrokeItem] = Field(min_length=1)
 
 
+class KeyEventCommandPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: SystemKeyName
+
+
 class AppLaunchCommandPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -191,6 +201,7 @@ PfdpPayloadModel = (
     | RequestHierarchyCommandPayload
     | TouchPathCommandPayload
     | TypeSequenceCommandPayload
+    | KeyEventCommandPayload
     | ResetStateCommandPayload
     | AckResponsePayload
 )
@@ -203,6 +214,7 @@ _PAYLOAD_TYPE_MAP: dict[PfdpMessageType, type[BaseModel]] = {
     PfdpMessageType.COMMAND_SCREEN_REQUEST_HIERARCHY: RequestHierarchyCommandPayload,
     PfdpMessageType.COMMAND_INPUT_TOUCH_PATH: TouchPathCommandPayload,
     PfdpMessageType.COMMAND_INPUT_TYPE_SEQUENCE: TypeSequenceCommandPayload,
+    PfdpMessageType.COMMAND_INPUT_KEY_EVENT: KeyEventCommandPayload,
     PfdpMessageType.COMMAND_DEVICE_RESET_STATE: ResetStateCommandPayload,
     PfdpMessageType.RESPONSE_ACK: AckResponsePayload,
 }
@@ -254,6 +266,7 @@ def parse_pfdp_payload(envelope: PfdpEnvelope) -> PfdpPayloadModel:
             RequestHierarchyCommandPayload,
             TouchPathCommandPayload,
             TypeSequenceCommandPayload,
+            KeyEventCommandPayload,
             ResetStateCommandPayload,
             AckResponsePayload,
         ),

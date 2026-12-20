@@ -1,4 +1,4 @@
-"""Scenario DSL v1 parser, variable templating, and Russian validation diagnostics."""
+"""Scenario DSL v1 / v1.1 parser, variable templating, OCR/any_of selectors, and Russian diagnostics."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from phonefarm.domain.pfdp import UiNode
+from phonefarm.domain.pfdp import SystemKeyName, UiNode
 
 _TEMPLATE_VAR_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
 
@@ -43,7 +43,7 @@ def render_template(template: str, variables: dict[str, str]) -> str:
 
 
 class ElementSelector(BaseModel):
-    """Declarative UI node selector supporting exact/partial text and Android resource-id."""
+    """Declarative UI node & OCR selector supporting native Android attributes, OCR, and `any_of`."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -52,10 +52,13 @@ class ElementSelector(BaseModel):
     resource_id: str | None = None
     class_name: str | None = None
     content_desc: str | None = None
+    ocr_text: str | None = None
+    ocr_contains: str | None = None
+    any_of: list[ElementSelector] | None = None
 
     @model_validator(mode="after")
     def _ensure_non_empty(self) -> ElementSelector:
-        if not any(
+        has_direct = any(
             v is not None and v != ""
             for v in (
                 self.text,
@@ -63,8 +66,12 @@ class ElementSelector(BaseModel):
                 self.resource_id,
                 self.class_name,
                 self.content_desc,
+                self.ocr_text,
+                self.ocr_contains,
             )
-        ):
+        )
+        has_any_of = bool(self.any_of and len(self.any_of) > 0)
+        if not has_direct and not has_any_of:
             raise ValueError("Селектор элемента должен содержать хотя бы одно условие поиска")
         return self
 
@@ -91,9 +98,46 @@ class ElementSelector(BaseModel):
                 if self.content_desc is not None
                 else None
             ),
+            ocr_text=(
+                render_template(self.ocr_text, variables) if self.ocr_text is not None else None
+            ),
+            ocr_contains=(
+                render_template(self.ocr_contains, variables)
+                if self.ocr_contains is not None
+                else None
+            ),
+            any_of=[child.render(variables) for child in self.any_of] if self.any_of else None,
         )
 
+    def _has_native_conditions(self) -> bool:
+        return any(
+            v is not None
+            for v in (
+                self.text,
+                self.text_contains,
+                self.resource_id,
+                self.class_name,
+                self.content_desc,
+            )
+        )
+
+    def uses_ocr(self) -> bool:
+        if self.ocr_text is not None or self.ocr_contains is not None:
+            return True
+        if self.any_of:
+            return any(child.uses_ocr() for child in self.any_of)
+        return False
+
     def matches(self, node: UiNode) -> bool:
+        if self.any_of:
+            if any(child.matches(node) for child in self.any_of):
+                return True
+            if not self._has_native_conditions():
+                return False
+
+        if not self._has_native_conditions():
+            return False
+
         if self.text is not None and node.text != self.text:
             return False
         if self.text_contains is not None and self.text_contains.lower() not in node.text.lower():
@@ -113,6 +157,20 @@ class ElementSelector(BaseModel):
             return False
         return True
 
+    def matches_ocr_text(self, recognized_text: str) -> bool:
+        if self.any_of and any(child.matches_ocr_text(recognized_text) for child in self.any_of):
+            return True
+        if self.ocr_text is None and self.ocr_contains is None:
+            return False
+        if self.ocr_text is not None and recognized_text.strip() != self.ocr_text.strip():
+            return False
+        if (
+            self.ocr_contains is not None
+            and self.ocr_contains.lower() not in recognized_text.lower()
+        ):
+            return False
+        return True
+
     def describe_ru(self) -> str:
         parts: list[str] = []
         if self.text is not None:
@@ -125,7 +183,17 @@ class ElementSelector(BaseModel):
             parts.append(f'класс="{self.class_name}"')
         if self.content_desc is not None:
             parts.append(f'описание="{self.content_desc}"')
+        if self.ocr_text is not None:
+            parts.append(f'ocr="{self.ocr_text}"')
+        if self.ocr_contains is not None:
+            parts.append(f'ocr_содержит="{self.ocr_contains}"')
+        if self.any_of:
+            nested = " ИЛИ ".join(f"({c.describe_ru()})" for c in self.any_of)
+            parts.append(f"любой_из=[{nested}]")
         return ", ".join(parts)
+
+
+ElementSelector.model_rebuild()
 
 
 class HumanProfile(BaseModel):
@@ -163,6 +231,7 @@ class WaitForElementStep(BaseModel):
     action: Literal["wait_for_element"]
     selector: ElementSelector
     timeout_ms: int = Field(default=8000, gt=0, le=120000)
+    optional: bool = False
 
 
 class HumanTapStep(BaseModel):
@@ -172,6 +241,7 @@ class HumanTapStep(BaseModel):
     action: Literal["human_tap"]
     selector: ElementSelector
     timeout_ms: int = Field(default=8000, gt=0, le=120000)
+    optional: bool = False
 
 
 class HumanTypeStep(BaseModel):
@@ -182,6 +252,7 @@ class HumanTypeStep(BaseModel):
     selector: ElementSelector
     text: str = Field(min_length=1)
     timeout_ms: int = Field(default=8000, gt=0, le=120000)
+    optional: bool = False
 
 
 class HumanSwipeStep(BaseModel):
@@ -193,6 +264,14 @@ class HumanSwipeStep(BaseModel):
     distance_ratio: float = Field(default=0.55, gt=0.1, le=0.9)
 
 
+class PressKeyStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    action: Literal["press_key"]
+    key: SystemKeyName
+
+
 class AssertElementStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -200,6 +279,7 @@ class AssertElementStep(BaseModel):
     action: Literal["assert_element"]
     selector: ElementSelector
     timeout_ms: int = Field(default=8000, gt=0, le=120000)
+    optional: bool = False
 
 
 class PauseForOperatorStep(BaseModel):
@@ -216,6 +296,7 @@ ScenarioStep = Annotated[
     | HumanTapStep
     | HumanTypeStep
     | HumanSwipeStep
+    | PressKeyStep
     | AssertElementStep
     | PauseForOperatorStep,
     Field(discriminator="action"),
@@ -223,11 +304,11 @@ ScenarioStep = Annotated[
 
 
 class ScenarioDefinition(BaseModel):
-    """Root Scenario DSL v1 model."""
+    """Root Scenario DSL v1 / v1.1 model."""
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.0", "1.1"] = "1.0"
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     description: str = ""
@@ -259,9 +340,20 @@ class ScenarioDefinition(BaseModel):
 
 def _collect_vars_from_selector(sel: ElementSelector) -> set[str]:
     found: set[str] = set()
-    for val in (sel.text, sel.text_contains, sel.resource_id, sel.class_name, sel.content_desc):
+    for val in (
+        sel.text,
+        sel.text_contains,
+        sel.resource_id,
+        sel.class_name,
+        sel.content_desc,
+        sel.ocr_text,
+        sel.ocr_contains,
+    ):
         if val:
             found.update(_TEMPLATE_VAR_RE.findall(val))
+    if sel.any_of:
+        for child in sel.any_of:
+            found.update(_collect_vars_from_selector(child))
     return found
 
 

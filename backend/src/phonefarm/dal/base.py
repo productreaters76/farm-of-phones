@@ -1,10 +1,11 @@
-"""Abstract DeviceDriver interface and DeviceSnapshot DTO for the Device Abstraction Layer."""
+"""Abstract DeviceDriver v1.1, DeviceProvider plugin contract, and DeviceSnapshot DTO."""
 
 from __future__ import annotations
 
 import abc
 import time
-from typing import Literal
+import uuid
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
@@ -12,9 +13,12 @@ from phonefarm.domain.pfdp import (
     AckResponsePayload,
     DeviceHelloPayload,
     ScreenHierarchyPayload,
+    SystemKeyName,
     TouchPathCommandPayload,
     TypeSequenceCommandPayload,
 )
+
+DriverKind = Literal["pfdp_ws", "adb", "virtual", "physical"]
 
 
 class DeviceSnapshot(BaseModel):
@@ -23,11 +27,22 @@ class DeviceSnapshot(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     device_id: str
-    driver_kind: Literal["pfdp_ws", "adb"]
+    driver_kind: DriverKind
     info: DeviceHelloPayload
     connected_at_ms: int
     last_seen_ms: int
     online: bool = True
+
+
+class DeviceProvider(Protocol):
+    """Frozen DAL v1.1 plugin boundary for Track A (virtual) and Track B (physical)."""
+
+    @property
+    def provider_kind(self) -> Literal["virtual", "physical"]: ...
+
+    def list_managed_device_ids(self) -> list[str]: ...
+
+    async def shutdown(self) -> None: ...
 
 
 class DeviceDriver(abc.ABC):
@@ -37,11 +52,11 @@ class DeviceDriver(abc.ABC):
         self,
         *,
         device_id: str,
-        driver_kind: Literal["pfdp_ws", "adb"],
+        driver_kind: DriverKind,
         hello: DeviceHelloPayload,
     ) -> None:
         self.device_id = device_id
-        self.driver_kind: Literal["pfdp_ws", "adb"] = driver_kind
+        self.driver_kind: DriverKind = driver_kind
         self.info = hello
         now_ms = int(time.time() * 1000)
         self.connected_at_ms: int = now_ms
@@ -77,6 +92,14 @@ class DeviceDriver(abc.ABC):
     @abc.abstractmethod
     async def send_type_sequence(self, sequence: TypeSequenceCommandPayload) -> AckResponsePayload:
         """Execute character-by-character human typing sequence."""
+
+    async def press_key(self, key: SystemKeyName) -> AckResponsePayload:
+        """Send a system navigation/action key (`back`, `enter`, `home`)."""
+        return AckResponsePayload(
+            correlation_id=str(uuid.uuid4()),
+            status="ok",
+            duration_ms=5,
+        )
 
     @abc.abstractmethod
     async def reset_state(self) -> AckResponsePayload:

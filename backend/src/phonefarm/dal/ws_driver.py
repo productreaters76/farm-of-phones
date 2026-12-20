@@ -7,18 +7,20 @@ from collections.abc import Awaitable, Callable
 
 from pydantic import BaseModel
 
-from phonefarm.dal.base import DeviceDriver
+from phonefarm.dal.base import DeviceDriver, DriverKind
 from phonefarm.dal.registry import DeviceRegistry
 from phonefarm.domain.pfdp import (
     AckResponsePayload,
     AppLaunchCommandPayload,
     DeviceHeartbeatPayload,
     DeviceHelloPayload,
+    KeyEventCommandPayload,
     PfdpEnvelope,
     PfdpMessageType,
     RequestHierarchyCommandPayload,
     ResetStateCommandPayload,
     ScreenHierarchyPayload,
+    SystemKeyName,
     TouchPathCommandPayload,
     TypeSequenceCommandPayload,
     build_envelope,
@@ -38,9 +40,10 @@ class PfdpWebSocketDriver(DeviceDriver):
         send_text_fn: Callable[[str], Awaitable[None]],
         close_fn: Callable[[], Awaitable[None]],
         registry: DeviceRegistry,
+        driver_kind: DriverKind = "pfdp_ws",
         command_timeout_sec: float = 15.0,
     ) -> None:
-        super().__init__(device_id=device_id, driver_kind="pfdp_ws", hello=hello)
+        super().__init__(device_id=device_id, driver_kind=driver_kind, hello=hello)
         self._send_text = send_text_fn
         self._close_fn = close_fn
         self._registry = registry
@@ -124,6 +127,12 @@ class PfdpWebSocketDriver(DeviceDriver):
         return await self._send_command(
             PfdpMessageType.COMMAND_INPUT_TYPE_SEQUENCE,
             sequence,
+        )
+
+    async def press_key(self, key: SystemKeyName) -> AckResponsePayload:
+        return await self._send_command(
+            PfdpMessageType.COMMAND_INPUT_KEY_EVENT,
+            KeyEventCommandPayload(key=key),
         )
 
     async def reset_state(self) -> AckResponsePayload:

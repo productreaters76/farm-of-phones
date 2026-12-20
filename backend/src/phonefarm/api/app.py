@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import json
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from phonefarm.config import CoreSettings
 from phonefarm.dal.adb_driver import AdbDeviceDriver
 from phonefarm.dal.registry import DeviceRegistry
 from phonefarm.dal.ws_driver import PfdpWebSocketDriver
@@ -21,6 +23,7 @@ from phonefarm.domain.pfdp import (
     DeviceHelloPayload,
     PfdpEnvelope,
     PfdpMessageType,
+    ScreenHierarchyPayload,
     parse_pfdp_payload,
 )
 from phonefarm.domain.scenario import (
@@ -30,6 +33,7 @@ from phonefarm.domain.scenario import (
 )
 from phonefarm.engine.runner import RunManager, RunState
 from phonefarm.motorics.synthesizer import HumanMotoricsSynthesizer
+from phonefarm.vision.ocr import LocalPfvfOcrEngine, OcrEngine
 
 
 class ScenarioSummary(BaseModel):
@@ -123,15 +127,34 @@ class ScenarioCatalog:
         )
 
 
+def _verify_ws_agent_token(websocket: WebSocket, expected_token: str) -> bool:
+    if not expected_token:
+        return True
+    query_tok = websocket.query_params.get("token", "")
+    if query_tok and hmac.compare_digest(query_tok, expected_token):
+        return True
+    auth_hdr = websocket.headers.get("authorization", "")
+    if auth_hdr.lower().startswith("bearer "):
+        bearer_tok = auth_hdr[7:].strip()
+        if bearer_tok and hmac.compare_digest(bearer_tok, expected_token):
+            return True
+    return False
+
+
 def create_app(
     *,
     scenarios_dir: Path | None = None,
     static_dir: Path | None = None,
+    settings: CoreSettings | None = None,
+    ocr_engine: OcrEngine | None = None,
     lifespan: Any = None,
 ) -> FastAPI:
+    active_settings = settings or CoreSettings.from_env()
+    active_ocr: OcrEngine = ocr_engine or LocalPfvfOcrEngine()
+
     app = FastAPI(
         title="PhoneFarm Orchestrator Core",
-        version="0.1.0",
+        version="0.2.0",
         description="Universal smartphone scenario platform using PFDP/1.0 and Human Motorics",
         lifespan=lifespan,
     )
@@ -143,20 +166,24 @@ def create_app(
     )
 
     registry = DeviceRegistry()
-    run_manager = RunManager(registry=registry)
+    run_manager = RunManager(registry=registry, ocr_engine=active_ocr)
     catalog = ScenarioCatalog(scenarios_dir=scenarios_dir)
     manual_synth = HumanMotoricsSynthesizer()
 
+    app.state.settings = active_settings
     app.state.registry = registry
     app.state.run_manager = run_manager
     app.state.catalog = catalog
+    app.state.ocr_engine = active_ocr
 
     @app.get("/api/health")
     async def get_health() -> dict[str, Any]:
         return {
             "status": "ok",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "protocol": "PFDP/1.0",
+            "node_label": active_settings.node_label,
+            "agent_auth_required": bool(active_settings.agent_token),
             "connected_devices": len(registry.list_devices()),
         }
 
@@ -176,6 +203,38 @@ def create_app(
         registry.register(driver)
         driver.start_screen_polling()
         return driver.to_snapshot().model_dump()
+
+    @app.get("/api/devices/{device_id}/inspect")
+    async def inspect_device_screen(
+        device_id: str,
+        use_cached: bool = False,
+    ) -> dict[str, Any]:
+        driver = registry.get(device_id)
+        if driver is None:
+            raise HTTPException(status_code=404, detail=f"Устройство «{device_id}» не найдено")
+
+        hierarchy: ScreenHierarchyPayload
+        if use_cached and driver.latest_hierarchy is not None:
+            hierarchy = driver.latest_hierarchy
+        else:
+            try:
+                hierarchy = await driver.request_hierarchy()
+            except Exception:
+                hierarchy = driver.latest_hierarchy or ScreenHierarchyPayload(
+                    package_name=driver.info.current_package,
+                    nodes=[],
+                )
+
+        ocr_blocks = (
+            [b.model_dump() for b in active_ocr.extract_text_blocks(driver.latest_frame)]
+            if driver.latest_frame is not None
+            else []
+        )
+        return {
+            "device_id": device_id,
+            "hierarchy": hierarchy.model_dump(),
+            "ocr_blocks": ocr_blocks,
+        }
 
     @app.post("/api/devices/{device_id}/reset")
     async def reset_device(device_id: str) -> dict[str, Any]:
@@ -294,6 +353,10 @@ def create_app(
 
     @app.websocket("/ws/device")
     async def ws_device_endpoint(websocket: WebSocket) -> None:
+        if not _verify_ws_agent_token(websocket, active_settings.agent_token):
+            await websocket.close(code=1008)
+            return
+
         await websocket.accept()
         driver: PfdpWebSocketDriver | None = None
         try:
@@ -311,12 +374,18 @@ def create_app(
                 with contextlib.suppress(Exception):
                     await websocket.close()
 
+            inferred_kind = (
+                "physical"
+                if "uinput_native" in hello_payload.capabilities
+                else "pfdp_ws"
+            )
             driver = PfdpWebSocketDriver(
                 device_id=hello_env.device_id,
                 hello=hello_payload,
                 send_text_fn=websocket.send_text,
                 close_fn=_safe_close,
                 registry=registry,
+                driver_kind=inferred_kind,
             )
             registry.register(driver)
 
