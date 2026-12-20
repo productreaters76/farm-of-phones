@@ -2,6 +2,7 @@
 artifacts/00_ACCESS_AND_CREDENTIALS.md
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 *.p12

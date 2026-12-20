@@ -1,29 +1,44 @@
 # Реестр треков разработки (Conductor Tracks) — PhoneFarm
 
-Архитектурная база проекта: **Связка `Подход 5 (Universal Hybrid Software Platform)` + `Подход 1 (Реальный Android-смартфон со скрытым Root)`** (см. `./artifacts/04_DEEP_RESEARCH_V2_AND_BASE_APPROACHES.md` и `./artifacts/06_MVP_ARCHITECTURE_AND_PROTOCOL_SPEC.md`).
+Архитектурный стандарт проекта: **Единое переносимое Общее Ядро (`Shared Core`) + Два непересекающихся контура исполнения (`Направление А: Без телефона` и `Направление Б: С телефоном`)** с поддержкой развертывания на любых Linux-машинах, выделенном Wi-Fi стенде `Arch Linux` и удаленных серверах.
+Ключевые архитектурные документы и отчеты:
+- [08_UNIFIED_PIPELINE_AND_DUAL_TRACK_SPLIT.md](../artifacts/08_UNIFIED_PIPELINE_AND_DUAL_TRACK_SPLIT.md)
+- [09_ARCH_LINUX_WIFI_STAND_REMOTE_SETUP.md](../artifacts/09_ARCH_LINUX_WIFI_STAND_REMOTE_SETUP.md)
+- [10_DUAL_TRACK_VERIFICATION_REPORT.md](../artifacts/10_DUAL_TRACK_VERIFICATION_REPORT.md)
 
 ---
 
-## Завершенные и активные треки
+## Блок 0. Единое Общее Ядро (`Shared Core` — 100% одинаковые шаги для обоих направлений и любых серверов)
 
-### [x] Track 01: `mvp_core_dashboard_sim_20261219` — Ядро MVP, Протокол `PFDP/1.0`, Синтезатор человеческой моторики, Веб-дашборд и Симулятор/ADB-драйвер
+### [x] Track 01: `mvp_core_dashboard_sim_20261219` — Базовое ядро MVP, Протокол `PFDP/1.0`, Синтезатор моторики и Веб-дашборд
 - **Статус:** `ЗАВЕРШЕН НА 100% (Completed — 2026-12-20)`
-- **Архитектурный артефакт:** [06_MVP_ARCHITECTURE_AND_PROTOCOL_SPEC.md](../artifacts/06_MVP_ARCHITECTURE_AND_PROTOCOL_SPEC.md)
-- **Отчет об испытаниях и мануал:** [07_MVP_LOCAL_TEST_REPORT_AND_MANUAL.md](../artifacts/07_MVP_LOCAL_TEST_REPORT_AND_MANUAL.md)
-- **Спецификация трека:** [spec.md](./tracks/mvp_core_dashboard_sim_20261219/spec.md)
-- **Пошаговый TDD-план:** [plan.md](./tracks/mvp_core_dashboard_sim_20261219/plan.md)
-- **Итог:** Реализованы и протестированы локально и в Docker (`CI=true`) Backend-ядро (`FastAPI`), протокол `PFDP/1.0` + `PFVF`, движок сценариев `Scenario DSL v1`, математический синтезатор человеческой моторики, Веб-дашборд оператора (`React 19 + TypeScript + Canvas`), интерактивный Android-симулятор и мост `AdbDeviceDriver`; успешно пройден 21-шаговый сценарий **«Регистрация аккаунта Google»**; Docker полностью очищен после испытаний.
+- **Спецификация и план:** [spec.md](./tracks/mvp_core_dashboard_sim_20261219/spec.md) | [plan.md](./tracks/mvp_core_dashboard_sim_20261219/plan.md)
+- **Отчет испытаний:** [07_MVP_LOCAL_TEST_REPORT_AND_MANUAL.md](../artifacts/07_MVP_LOCAL_TEST_REPORT_AND_MANUAL.md)
+
+### [x] Track 02: `track_02_shared_core_lockin_20261220` — Закрепление Общих Шагов Ядра под реальную ОС Android и мультисерверное развертывание (`Shared Core v1.1`)
+- **Статус:** `ЗАВЕРШЕН НА 100% (Completed — 2026-12-20)`
+- **Спецификация и план:** [spec.md](./tracks/track_02_shared_core_lockin_20261220/spec.md) | [plan.md](./tracks/track_02_shared_core_lockin_20261220/plan.md)
+- **Итог:** Закреплены `.env`-переносимость (`CoreSettings`), токен-авторизация удаленных стендов `PHONEFARM_AGENT_TOKEN`, скрипт `scripts/preflight_host_check.py`, локальный модуль зрения `vision/ocr.py`, `Scenario DSL v1.1` (`optional`, `any_of`, `ocr_text`, `press_key`), декодер `WebCodecs H.264` и визуальный Инспектор шагов в Веб-дашборде.
 
 ---
 
-## Дорожная карта следующих треков (Backlog)
+## Два непересекающихся направления исполнения (ниже границы `DAL / PFDP/1.0`)
 
-### [ ] Track 02: `real_phone_firmware_root_agent` — Подготовка прошивки реального смартфона и нативный Root-агент
-- **Условие старта:** покупка физического разблокируемого Android-смартфона (рекомендовано `Google Pixel 6a / 7 / 5 Unlocked`, не Verizon — см. памятку в `./artifacts/06_MVP_ARCHITECTURE_AND_PROTOCOL_SPEC.md`).
-- **Краткое содержание:** разблокировка загрузчика, установка чистой базы + `KernelSU-Next + SUSFS + PlayIntegrityFork + TrickyStore`, сборка нативного Android-агента `PFDP/1.0` с инъекцией касаний в `/dev/uinput` и H.264 видеопотоком `scrcpy -> WebCodecs`, боевой прогон сценария «Регистрация Google» на реальном аппарате.
+### [x] Направление А («БЕЗ ТЕЛЕФОНА»): `track_a_phone_free_android_20261220` — Переносимый автономный виртуальный Android на ПК/сервере
+- **Статус:** `ЗАВЕРШЕН НА 100% (Completed — 2026-12-20)`
+- **Спецификация и план:** [spec.md](./tracks/track_a_phone_free_android_20261220/spec.md) | [plan.md](./tracks/track_a_phone_free_android_20261220/plan.md)
+- **Изолированная зона кода (0% пересечений с Б):** `./backend/src/phonefarm/dal/virtual/`, `./runtimes/phone_free/`, `./docker-compose.phone-free.yml`, `./backend/tests/virtual/`.
+- **Итог:** Реализованы и проверены `HostVirtualizationProbe` (`/dev/kvm`, `/dev/dri`, `binderfs`), `VirtualProfile` (`Pixel 10 / 7`), `VirtualDeviceManager`, `VirtualAndroidDriver` с пакетной доставкой кривых Безье и изолированный стенд `-p phonefarm-virtual` (Docker полностью очищен после испытаний).
 
-### [ ] Track 03: `ai_vision_and_voice_accessibility` — Компьютерное зрение и голосовое ассистивное управление (Вариант Б)
-- **Краткое содержание:** подключение локального OCR/детектора иконок (`RapidOCR + YOLO11`), VLM-агента для обработки нестандартных всплывающих окон и свободных текстовых/голосовых команд (включая сценарии доступности для людей с ограниченными возможностями без рук).
+### [~] Направление Б («С ТЕЛЕФОНОМ»): `track_b_physical_phone_root_20261220` — Физический смартфон (`Google Pixel 10` / `7` / `6a`) со скрытым Root и ядерным агентом `/dev/uinput`
+- **Статус:** `ФАЗЫ 1–3 ВЫПОЛНЕНЫ И ПРОТЕСТИРОВАНЫ ЛОКАЛЬНО НА 100% (осталась только Фаза 4 на физическом аппарате после покупки)`
+- **Спецификация и план:** [spec.md](./tracks/track_b_physical_phone_root_20261220/spec.md) | [plan.md](./tracks/track_b_physical_phone_root_20261220/plan.md)
+- **Изолированная зона кода (0% пересечений с А):** `./device_agent_android/`, `./firmware/`, `./backend/src/phonefarm/dal/physical/`, `./backend/tests/physical/`.
+- **Итог локальных Фаз 1–3:** Реализован статический `linux/arm64` бортовой демон на Go (`./device_agent_android/` — `/dev/uinput` Multi-Touch Type B + `PFDP/1.0 ws/wss`), `PhysicalPhoneManager`, плейбук прошивки `Google Pixel 10 / 7 / 6a` (`./firmware/PLAYBOOK_PIXEL_STEALTH_ROOT.md`), автодиагностика `verify_stealth_phone.py` и автоскрипт настройки ПК-стенда под столом (`./firmware/host_setup/setup_arch_wifi_stand.sh`).
 
-### [ ] Track 04: `multi_device_and_proxy_isolation` — Масштабирование фермы и сетевая изоляция `1 смартфон = 1 IP`
-- **Краткое содержание:** видеостена дашборда на множество одновременных устройств, групповая раздача сценариев и интеграция сетевого шлюза `Sing-box` / `OTG-RJ45 VLAN` с Kill-Switch.
+---
+
+## Перспективный бэклог (поверх обоих направлений)
+
+### [ ] Track 03: `ai_voice_accessibility_and_vlm` — Свободные текстовые и голосовые команды (`Вариант Б` + Accessibility)
+### [ ] Track 04: `multi_device_video_wall_and_proxy_routing` — Масштабирование видеостены и шлюза `1 устройство = 1 IP`

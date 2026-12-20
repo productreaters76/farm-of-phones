@@ -2,23 +2,26 @@
 
 > [!IMPORTANT]
 > **Для ИИ-агентов (Antigravity, Claude Code, Cursor, Codex, Windsurf, Cline и др.):**
-> Перед началом любой работы обязательно прочитайте **[AGENTS.md](./AGENTS.md)**, реестр доступов **[artifacts/00_ACCESS_AND_CREDENTIALS.md](./artifacts/00_ACCESS_AND_CREDENTIALS.md)** и реестр треков **[conductor/tracks.md](./conductor/tracks.md)**.
+> Перед началом любой работы обязательно прочитайте **[AGENTS.md](./AGENTS.md)**, реестр доступов **[artifacts/00_ACCESS_AND_CREDENTIALS.md](./artifacts/00_ACCESS_AND_CREDENTIALS.md)**, стандарт разделения контуров **[artifacts/08_UNIFIED_PIPELINE_AND_DUAL_TRACK_SPLIT.md](./artifacts/08_UNIFIED_PIPELINE_AND_DUAL_TRACK_SPLIT.md)** и реестр треков **[conductor/tracks.md](./conductor/tracks.md)**.
 
 ---
 
 ## Текущий статус проекта (`2026-12-20`)
-- **Фаза 1 (Глубокий ресерч рынка, китайского оборудования, сетей, антифрода и AI-оркестрации — v1.0 и v2.0):** **ЗАВЕРШЕНА НА 100%**.
-- **Фаза 2 (Выбор базовой архитектуры `Подход 5 + Подход 1` и спецификация `conductor/`):** **ЗАВЕРШЕНА НА 100%**.
-- **Фаза 3 / Трек 01 (Локальная TDD-разработка ядра MVP, протокола `PFDP/1.0`, синтезатора моторики, Веб-дашборда, Android-симулятора и моста `ADB` + E2E-тест сценария «Регистрация Google» в Docker + очистка Docker):** **ЗАВЕРШЕНА НА 100%** (см. отчет и инструкцию запуска в **[artifacts/07_MVP_LOCAL_TEST_REPORT_AND_MANUAL.md](./artifacts/07_MVP_LOCAL_TEST_REPORT_AND_MANUAL.md)**).
-- **Следующий этап (Трек 02):** покупка разблокируемого Android-смартфона (`Google Pixel 6a / 7 / 5 Unlocked`), прошивка со скрытым Root (`KernelSU-Next + SUSFS + TrickyStore`) и подключение реального телефона к готовому дашборду.
+- **Трек 01 (Базовое ядро MVP, протокол `PFDP/1.0` + `PFVF`, синтезатор моторики, Веб-дашборд и симулятор):** **ЗАВЕРШЕН НА 100%**.
+- **Трек 02 (Общее Ядро v1.1 — переносимость на любые серверы, токен-авторизация, `UI + OCR` фолбэк для WebView, `Scenario DSL v1.1`, `WebCodecs H.264` и Инспектор шагов в Дашборде):** **ЗАВЕРШЕН НА 100%**.
+- **Направление А («БЕЗ ТЕЛЕФОНА» — переносимый автономный виртуальный Android `KVM / ReDroid / Docker`):** **ЗАВЕРШЕНО НА 100%** (см. **[runtimes/phone_free/README.md](./runtimes/phone_free/README.md)** и отчет **[artifacts/10_DUAL_TRACK_VERIFICATION_REPORT.md](./artifacts/10_DUAL_TRACK_VERIFICATION_REPORT.md)**).
+- **Направление Б («С ТЕЛЕФОНОМ» — `Google Pixel 10` серии / `Pixel 7` / `6a` со скрытым Root и бортовым демоном `/dev/uinput`):** **ЛОКАЛЬНЫЕ ФАЗЫ 1–3 ЗАВЕРШЕНЫ НА 100%** (статический `linux/arm64` демон на Go, плейбук **[firmware/PLAYBOOK_PIXEL_STEALTH_ROOT.md](./firmware/PLAYBOOK_PIXEL_STEALTH_ROOT.md)**, автодиагностика `verify_stealth_phone.py` и настройка выделенного ПК-стенда `Arch Linux + Wi-Fi` **[artifacts/09_ARCH_LINUX_WIFI_STAND_REMOTE_SETUP.md](./artifacts/09_ARCH_LINUX_WIFI_STAND_REMOTE_SETUP.md)**; Фаза 4 готова к запуску сразу после покупки смартфона).
 
 ---
 
-## Быстрый запуск Веб-дашборда и симулятора локально
+## Быстрый запуск Веб-дашборда
 
 ```bash
+# На локальной машине разработчика:
 ./backend/.venv/bin/python scripts/run_local.py
-# Веб-дашборд откроется на http://127.0.0.1:8765
+
+# На выделенном ПК-стенде под столом (Arch Linux + Wi-Fi) для доступа с других устройств в сети:
+PHONEFARM_BIND_HOST=0.0.0.0 PHONEFARM_PORT=8765 ./backend/.venv/bin/python scripts/run_local.py --host 0.0.0.0 --port 8765
 ```
 
 ---
@@ -29,27 +32,18 @@
 PhoneFarm/
 ├── README.md                                            # Главный паспорт проекта и быстрый старт
 ├── AGENTS.md                                            # Обязательные правила проекта для всех ИИ-агентов
-├── CLAUDE.md                                            # Точка входа для агентов семейства Claude Code
-├── docker-compose.yml                                   # Изолированный стенд (phonefarm-core + phonefarm-device-sim)
-├── scripts/run_local.py                                 # Мгновенный запуск дашборда + симулятора одной командой
-├── scenarios/                                           # Библиотека загружаемых YAML/JSON-сценариев
-│   └── google_account_registration.yaml                 # Эталонный сценарий MVP «Регистрация аккаунта Google»
-├── backend/                                             # Backend-ядро FastAPI, PFDP/1.0, моторика, ADB, симулятор и тесты
-├── frontend/                                            # Веб-дашборд оператора (React 19 + TypeScript + Vite + Canvas)
-├── artifacts/                                           # Единое видимое хранилище ВСЕХ артефактов проекта
-│   ├── 00_ACCESS_AND_CREDENTIALS.md                     # Реестр всех доступов, параметров хоста и устройств
-│   ├── 01_OPERATIONAL_RULES.md                          # Регламент Local->Remote разработки и очистки Docker
-│   ├── 02_DEEP_RESEARCH_PHONE_FARMS_MASTER.md           # Фундаментальный ресерч рынка ферм v1.0
-│   ├── 03_HARDWARE_SOFTWARE_BOM_CATALOG.md              # Каталог ПО, чипов, словарь 1688/Хуацянбэй и сметы BOM
-│   ├── 04_DEEP_RESEARCH_V2_AND_BASE_APPROACHES.md       # Углубленный ресерч v2.0 и матрица 5 базовых подходов
-│   ├── 05_AI_AGENT_HANDOFF_PACKET.md                    # Досье передачи проекта ИИ-агентам
-│   ├── 06_MVP_ARCHITECTURE_AND_PROTOCOL_SPEC.md         # Архитектура MVP, протокол PFDP/1.0 и памятка выбора смартфона
-│   └── 07_MVP_LOCAL_TEST_REPORT_AND_MANUAL.md           # Отчет о локальных и Docker-испытаниях MVP + инструкция оператора
+├── .env.example                                         # Шаблон переносимых настроек сервера / Wi-Fi стенда
+├── docker-compose.yml                                   # Базовый стенд ядра и легкого симулятора
+├── docker-compose.phone-free.yml                        # Изолированный стенд Направления А («Без телефона»)
+├── scripts/
+│   ├── preflight_host_check.py                          # Кросс-дистрибутивная диагностика любого Linux-сервера
+│   └── run_local.py                                     # Быстрый запуск дашборда (локально или на 0.0.0.0 стенда)
+├── scenarios/                                           # Единая библиотека YAML/JSON-сценариев для А и Б
+├── backend/                                             # Общее Ядро (domain, motorics, vision, engine, api) + dal/{virtual,physical}
+├── frontend/                                            # Веб-дашборд (React 19 + Canvas + WebCodecs H.264 + Инспектор шагов)
+├── runtimes/phone_free/                                 # Направление А («Без телефона»): контейнерный KVM/ReDroid Android
+├── device_agent_android/                                # Направление Б («С телефоном»): статический Go arm64 демон /dev/uinput
+├── firmware/                                            # Направление Б («С телефоном»): плейбук Pixel 10/7/6a, udev и скрипт Arch Wi-Fi стенда
+├── artifacts/                                           # Единое видимое хранилище ВСЕХ артефактов проекта (00..10)
 └── conductor/                                           # Контур Spec-Driven Development (SDD + TDD)
-    ├── product.md
-    ├── product-guidelines.md
-    ├── tech-stack.md
-    ├── workflow.md
-    ├── tracks.md
-    └── tracks/mvp_core_dashboard_sim_20261219/
 ```
