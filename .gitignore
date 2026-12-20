@@ -1,0 +1,27 @@
+# Секреты, доступы и переменные окружения (никогда не коммитить в публичный Git)
+artifacts/00_ACCESS_AND_CREDENTIALS.md
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.mobileprovision
+keybox*.xml
+
+# Системные и временные файлы
+.DS_Store
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+coverage/
+.coverage
+node_modules/
+.venv/
+venv/
+dist/
+build/
+tmp/
+logs/
