@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.5",
+  "id": "adaptive_web_register",
+  "kind": "service_action",
+  "name": "Ассистивная регистрация (Google / Яндекс / Proton)",
+  "icon": "🆕",
+  "category": "web",
+  "package": "com.android.chrome",
+  "description": "Единый самообучающийся JSON-блок ассистивной регистрации и закрепления постоянных сессий на сервисах (Google, Яндекс ID, Proton и др.) с предсохранением пароля в EntityVaultDB, политикой skip_if_active и чистой передачей проверок безопасности человеку (paused_operator).",
+  "default_fault_policy": "isolate_and_continue",
+  "actions": [
+    {
+      "id": "adaptive_register",
+      "intent": "register",
+      "name": "Ассистивная регистрация и закрепление сессии",
+      "description": "Проверяет активную сессию (skip_if_active), заполняет поля регистрации по Gboard /dev/uinput с проверкой ввода, передает SMS/CAPTCHA человеку и сохраняет аккаунт за телефоном-сущностью.",
+      "supports_ai_branch": true,
+      "supports_session_policy": true,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {
+          "key": "register_url",
+          "label_ru": "URL страницы регистрации сервиса",
+          "default_value": "https://accounts.google.com/signup?hl=ru",
+          "placeholder": "https://accounts.google.com/signup / https://passport.yandex.ru/registration / https://account.proton.me/mail/signup"
+        },
+        {
+          "key": "first_name",
+          "label_ru": "Имя владельца аккаунта",
+          "default_value": "Алексей"
+        },
+        {
+          "key": "last_name",
+          "label_ru": "Фамилия владельца аккаунта",
+          "default_value": "Смирнов"
+        },
+        {
+          "key": "username",
+          "label_ru": "Желаемый логин (без @домена или полный email)",
+          "default_value": "alexey.assist.2026"
+        },
+        {
+          "key": "password",
+          "label_ru": "Пароль нового аккаунта",
+          "default_value": "PfAssist!2026Safe",
+          "secret": true
+        }
+      ],
+      "verification": {
+        "kind": "deterministic_and_ai",
+        "goal_ru": "Подтвердить создание аккаунта или активную постоянную сессию сервиса."
+      }
+    }
+  ]
+}

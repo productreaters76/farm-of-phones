@@ -1,4 +1,5 @@
-"""Unified Entity & Credentials Database (`EntityVaultDB`) + Domain Profile Memory (Track 07).
+"""Unified Entity & Credentials Database (`EntityVaultDB`) + Domain Profile Memory
+and Assistive Onboarding Persona / Pre-Submit Credential Persistence (`Track 07` + `Track 09`).
 
 Each smartphone (`device_id`) is treated as a first-class entity in a persistent SQLite WAL
 database (`./data/phonefarm_entities.db`), holding isolated per-device service credentials
@@ -9,7 +10,9 @@ database (`./data/phonefarm_entities.db`), holding isolated per-device service c
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
+import string
 import threading
 import time
 from pathlib import Path
@@ -20,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 def normalize_service_domain(url_or_domain: str) -> str:
-    """Normalize a login URL or hostname into a canonical service domain key."""
+    """Normalize a login/register URL or hostname into a canonical service domain key."""
     raw = (url_or_domain or "").strip().lower()
     if not raw:
         return "generic"
@@ -62,6 +65,28 @@ def mask_secret_value(secret: str) -> str:
     if not cleaned:
         return ""
     return "•" * min(10, max(6, len(cleaned)))
+
+
+def generate_strong_onboarding_password(length: int = 16) -> str:
+    """Generate a high-entropy password meeting Google, Yandex ID, Proton, and CMS policies."""
+    eff_len = max(12, length)
+    alphabet = string.ascii_letters + string.digits
+    core = "".join(secrets.choice(alphabet) for _ in range(eff_len - 4))
+    return f"Pf!9{core}Aa"
+
+
+class OnboardingPersona(BaseModel):
+    """User/assistant onboarding profile for assistive account creation across services."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str = Field(default="Алексей", min_length=1)
+    last_name: str = Field(default="Смирнов", min_length=1)
+    username_seed: str = Field(default="zia.assist.user", min_length=3)
+    birth_day: str = "14"
+    birth_month: str = "05"
+    birth_year: str = "1994"
+    recovery_email: str = ""
 
 
 class DeviceEntityRecord(BaseModel):
@@ -120,20 +145,34 @@ class EntityCredentialPublicDto(BaseModel):
 
 
 class DomainProfileSpec(BaseModel):
-    """Positive-feedback domain memory storing verified login selectors & step overrides."""
+    """Positive-feedback domain memory storing verified login/register selectors & overrides."""
 
     model_config = ConfigDict(extra="forbid")
 
     domain: str = Field(min_length=1)
     title_ru: str = ""
     default_login_url: str = ""
+    default_register_url: str = ""
+    email_suffix: str = ""
     two_step_flow: bool = True
+    requires_identity_step: bool = False
+    requires_username_next_step: bool = False
+    requires_password_confirm: bool = True
     entry_login_button_selectors: list[dict[str, Any]] = Field(default_factory=list)
     login_input_selectors: list[dict[str, Any]] = Field(default_factory=list)
     next_button_selectors: list[dict[str, Any]] = Field(default_factory=list)
     password_input_selectors: list[dict[str, Any]] = Field(default_factory=list)
     submit_button_selectors: list[dict[str, Any]] = Field(default_factory=list)
     logged_in_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    entry_register_button_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    first_name_input_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    last_name_input_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    register_username_input_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    register_password_input_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    register_password_confirm_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    register_next_button_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    register_submit_button_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    register_terms_selectors: list[dict[str, Any]] = Field(default_factory=list)
     step_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
     updated_at_ms: int = 0
 
@@ -153,12 +192,24 @@ class CredentialPromptRequest(BaseModel):
     prompt_ru: str = ""
 
 
+_DEFAULT_EMAIL_SUFFIXES: dict[str, str] = {
+    "google.com": "@gmail.com",
+    "ya.ru": "@yandex.ru",
+    "proton.me": "@proton.me",
+}
+
+
 def _generic_domain_profile(domain: str) -> DomainProfileSpec:
     return DomainProfileSpec(
         domain=domain,
         title_ru=f"Веб-сервис ({domain})",
         default_login_url=f"https://{domain}" if domain != "generic" else "",
+        default_register_url=f"https://{domain}/register" if domain != "generic" else "",
+        email_suffix=_DEFAULT_EMAIL_SUFFIXES.get(domain, ""),
         two_step_flow=True,
+        requires_identity_step=(domain in ("google.com", "ya.ru")),
+        requires_username_next_step=(domain in ("google.com", "ya.ru")),
+        requires_password_confirm=True,
         entry_login_button_selectors=[
             {"text": "Войти"},
             {"text": "Sign in"},
@@ -200,7 +251,75 @@ def _generic_domain_profile(domain: str) -> DomainProfileSpec:
             {"text_contains": "Logout"},
             {"text_contains": "Профиль"},
             {"text_contains": "Inbox"},
+            {"text_contains": "Входящие"},
             {"text_contains": "Аккаунт"},
+            {"text_contains": "Добро пожаловать"},
+            {"text_contains": "Яндекс ID"},
+        ],
+        entry_register_button_selectors=[
+            {"text_contains": "Создать аккаунт"},
+            {"text_contains": "Create account"},
+            {"text_contains": "Создать ID"},
+            {"text_contains": "Proton Free"},
+            {"text_contains": "Зарегистрироваться"},
+            {"text_contains": "Register"},
+        ],
+        first_name_input_selectors=[
+            {"resource_id": "firstName"},
+            {"resource_id": "firstname"},
+            {"resource_id": "passp-field-firstname"},
+            {"content_desc": "Имя"},
+            {"content_desc": "First name"},
+        ],
+        last_name_input_selectors=[
+            {"resource_id": "lastName"},
+            {"resource_id": "lastname"},
+            {"resource_id": "passp-field-lastname"},
+            {"content_desc": "Фамилия"},
+            {"content_desc": "Last name"},
+        ],
+        register_username_input_selectors=[
+            {"resource_id": "Username"},
+            {"resource_id": "username"},
+            {"resource_id": "user_login"},
+            {"resource_id": "passp-field-login"},
+            {"content_desc": "Имя пользователя"},
+            {"content_desc": "Username"},
+        ],
+        register_password_input_selectors=[
+            {"resource_id": "Passwd"},
+            {"resource_id": "password"},
+            {"resource_id": "passp-field-passwd"},
+            {"resource_id": "user_pass"},
+            {"content_desc": "Пароль"},
+            {"content_desc": "Password"},
+        ],
+        register_password_confirm_selectors=[
+            {"resource_id": "PasswdAgain"},
+            {"resource_id": "repeat-password"},
+            {"resource_id": "password_confirm"},
+            {"content_desc": "Подтвердите"},
+            {"content_desc": "Repeat password"},
+        ],
+        register_next_button_selectors=[
+            {"text_contains": "Далее"},
+            {"text_contains": "Next"},
+            {"text_contains": "Продолжить"},
+            {"text_contains": "Continue"},
+        ],
+        register_submit_button_selectors=[
+            {"text_contains": "Create account"},
+            {"text_contains": "Зарегистрироваться"},
+            {"text_contains": "Создать"},
+            {"text_contains": "Далее"},
+            {"text_contains": "Продолжить"},
+            {"text_contains": "Register"},
+        ],
+        register_terms_selectors=[
+            {"text_contains": "Принимаю"},
+            {"text_contains": "I agree"},
+            {"text_contains": "Завершить"},
+            {"text_contains": "Start using Proton"},
         ],
     )
 
@@ -228,7 +347,7 @@ def load_builtin_domain_profiles(blocks_dir: Path | None = None) -> dict[str, Do
 
 
 class EntityVaultDB:
-    """Thread-safe SQLite WAL database for smartphone entities, credentials, and domain profiles."""
+    """Thread-safe and multi-process-safe SQLite WAL database for entities & domain profiles."""
 
     def __init__(
         self,
@@ -246,15 +365,20 @@ class EntityVaultDB:
         else:
             conn_target = ":memory:"
 
-        self._conn = sqlite3.connect(conn_target, check_same_thread=False)
+        self._conn = sqlite3.connect(conn_target, check_same_thread=False, timeout=15.0)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL;")
             self._conn.execute("PRAGMA synchronous=NORMAL;")
+            self._conn.execute("PRAGMA busy_timeout=15000;")
             self._init_schema()
             self._bootstrap_domain_profiles()
             if seed_defaults:
                 self._seed_verified_defaults()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
 
     def _init_schema(self) -> None:
         self._conn.executescript(
@@ -330,6 +454,63 @@ class EntityVaultDB:
                 password="PfLive!Pass2026",
                 display_name="KArtem PhoneFarm (Shared Verified)",
             )
+
+    def prepare_onboarding_credentials(
+        self,
+        *,
+        device_id: str,
+        service_domain: str,
+        persona: OnboardingPersona,
+        password: str = "",
+        external_email: str = "",
+    ) -> EntityCredentialRecord:
+        """Pre-save newly generated onboarding credentials BEFORE submitting registration form."""
+        dom_key = normalize_service_domain(service_domain)
+        profile = self.get_domain_profile(dom_key)
+        suffix = profile.email_suffix or _DEFAULT_EMAIL_SUFFIXES.get(dom_key, "")
+        raw_seed = persona.username_seed.strip().split("@", 1)[0]
+        if external_email.strip():
+            full_login = external_email.strip()
+        elif suffix:
+            full_login = f"{raw_seed}{suffix}"
+        else:
+            full_login = persona.username_seed.strip()
+
+        resolved_pwd = password.strip() or generate_strong_onboarding_password()
+        full_name = f"{persona.first_name.strip()} {persona.last_name.strip()}".strip()
+        return self.upsert_credentials(
+            device_id=device_id,
+            service_domain=dom_key,
+            login=full_login,
+            password=resolved_pwd,
+            display_name=full_name,
+            extra_fields={
+                "onboarding_status": "pending_verification",
+                "username_local": raw_seed,
+                "first_name": persona.first_name.strip(),
+                "last_name": persona.last_name.strip(),
+                "birth_date": f"{persona.birth_year}-{persona.birth_month}-{persona.birth_day}",
+            },
+        )
+
+    def mark_onboarding_verified(
+        self,
+        device_id: str,
+        service_domain: str,
+    ) -> EntityCredentialRecord | None:
+        """Mark pre-saved onboarding credentials as `verified` after post-HITL session check."""
+        dom_key = normalize_service_domain(service_domain)
+        cur = self.get_credentials(device_id, dom_key, include_wildcard_fallback=False)
+        if cur is None:
+            return None
+        return self.upsert_credentials(
+            device_id=device_id,
+            service_domain=dom_key,
+            login=cur.login,
+            password=cur.password,
+            display_name=cur.display_name,
+            extra_fields={**cur.extra_fields, "onboarding_status": "verified"},
+        )
 
     def upsert_device_entity(
         self,
@@ -574,6 +755,36 @@ class EntityVaultDB:
             updated = profile.model_copy(
                 update={
                     "step_overrides": overrides,
+                    "updated_at_ms": now_ms,
+                }
+            )
+            self._conn.execute(
+                """
+                INSERT INTO domain_profiles (domain, profile_json, updated_at_ms)
+                VALUES (?, ?, ?)
+                ON CONFLICT(domain) DO UPDATE SET
+                    profile_json = excluded.profile_json,
+                    updated_at_ms = excluded.updated_at_ms
+                """,
+                (dom, updated.model_dump_json(), now_ms),
+            )
+            self._conn.commit()
+            self._export_domain_profiles_json_locked()
+            return updated
+
+    def replace_domain_step_overrides(
+        self,
+        url_or_domain: str,
+        new_overrides: dict[str, dict[str, Any]],
+    ) -> DomainProfileSpec:
+        """Atomically replace all `step_overrides` for `url_or_domain` (Ratchet rollback)."""
+        dom = normalize_service_domain(url_or_domain)
+        now_ms = int(time.time() * 1000)
+        with self._lock:
+            profile = self.get_domain_profile(dom)
+            updated = profile.model_copy(
+                update={
+                    "step_overrides": {str(k): dict(v) for k, v in new_overrides.items()},
                     "updated_at_ms": now_ms,
                 }
             )

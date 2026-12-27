@@ -16,6 +16,7 @@
 - [19_STUDIO_STABILIZATION_AND_HIGH_FPS_STREAM_REPORT.md](../artifacts/19_STUDIO_STABILIZATION_AND_HIGH_FPS_STREAM_REPORT.md)
 - [20_DOCS_AI_DYNAMIC_CONDITIONS_AND_AUTONOMOUS_RUN_NOTES.md](../artifacts/20_DOCS_AI_DYNAMIC_CONDITIONS_AND_AUTONOMOUS_RUN_NOTES.md)
 - [23_UBUNTU_OFFICE_STAND_AND_PASSWORD_AUTH_REPORT.md](../artifacts/23_UBUNTU_OFFICE_STAND_AND_PASSWORD_AUTH_REPORT.md)
+- [24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md](../artifacts/24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md)
 
 
 ---
@@ -37,7 +38,7 @@
 
 - **Анализ кадров и решения.** В живых прогонах подтверждены анализ кадра PFVF и дерева UI, советник и выбор ветки из переходов сценария. Для шагов с AI предусмотрена резервная ветка при недоступности модели. [Отчёт Track 03](../artifacts/13_HYBRID_FSM_AI_SUPERVISOR_REPORT.md) · [Отчёт Track 06.B](../artifacts/19_STUDIO_STABILIZATION_AND_HIGH_FPS_STREAM_REPORT.md)
 - **Помощь при CAPTCHA.** Детекция активного виджета и передача управления оператору покрыты локальными проверками. Сквозная приёмка с человеком входит в P2. [Тесты Track 07](../backend/tests/test_track07_json_blocks_3tier_and_correctness.py)
-- **Саморемонт, самообучение LLM, телеметрия лимитов и мониторинг.** Внедрены контур `Domain Guard САР` ([Track 07.C](./tracks/track_07c_domain_guard_cls_and_ad_hijack_20261227/plan.md)), честная сводка частичных предупреждений САР и постоянная телеметрия расхода токенов и квот LLM ([Track 07.D](./tracks/track_07d_google_auth_sar_report_and_llm_telemetry_20261227/plan.md)). В `Track 07.E` и `Track 09` добавляются постоянная база самообучения LLM (`LlmExperienceStore` с записью всех успехов и неудач), автосохранение подтверждённых патчей, `Loop Guard` и параллельная 10-итерационная калибровка 3 сервисов с монотонным улучшением.
+- **Саморемонт, самообучение LLM, телеметрия лимитов и мониторинг.** Реализованы и запушены контур `Domain Guard САР` ([Track 07.C](./tracks/track_07c_domain_guard_cls_and_ad_hijack_20261227/plan.md)), честная сводка САР и телеметрия квот LLM ([Track 07.D](./tracks/track_07d_google_auth_sar_report_and_llm_telemetry_20261227/plan.md)), постоянная база самообучения LLM (`LlmExperienceStore` + `MonotonicImprovementRatchet` + `Loop Guard` + `verify_text_applied` — [Track 07.E](./tracks/track_07e_sar_self_healing_persistence_and_loop_guard_20261227/plan.md)) и параллельная 10-итерационная калибровка онбординга 3 сервисов (`Google + Яндекс ID + Proton`) с живой `grok-4.7` ([Track 09](./tracks/track_09_parallel_3service_onboarding_and_self_learning_20261227/plan.md)).
 
 ---
 
@@ -87,8 +88,8 @@
 - **Спецификация и план:** [spec.md](./tracks/track_06b_studio_stabilization_and_fast_stream_20261224/spec.md) | [plan.md](./tracks/track_06b_studio_stabilization_and_fast_stream_20261224/plan.md)
 - **Отчет испытаний и Docs:** [19_STUDIO_STABILIZATION_AND_HIGH_FPS_STREAM_REPORT.md](../artifacts/19_STUDIO_STABILIZATION_AND_HIGH_FPS_STREAM_REPORT.md) | [20_DOCS_AI_DYNAMIC_CONDITIONS_AND_AUTONOMOUS_RUN_NOTES.md](../artifacts/20_DOCS_AI_DYNAMIC_CONDITIONS_AND_AUTONOMOUS_RUN_NOTES.md)
 
-### [~] Track 07 — Модульные JSON-блоки, обратная связь, база сущностей и проверка корректности
-- **Статус:** локальные подтреки `07.C + 07.D` завершены (`100%`), `07.E` в работе; финальный боевой выкат на стенд Ubuntu отложен в общий финальный этап Ступени 4.
+### [x] Track 07 — Модульные JSON-блоки, обратная связь, база сущностей и проверка корректности
+- **Статус:** локальные подтреки `07.C + 07.D + 07.E` завершены (`100%`) и запушены; финальный боевой выкат на стенд Ubuntu отложен в общий финальный этап Ступени 4.
 - **План:** [plan.md](./tracks/track_07_modular_json_blocks_3tier_ai_and_correctness_20261224/plan.md)
 - **Отчёт:** [22_MODULAR_JSON_BLOCKS_3TIER_AI_AND_CORRECTNESS_REPORT.md](../artifacts/22_MODULAR_JSON_BLOCKS_3TIER_AI_AND_CORRECTNESS_REPORT.md)
 
@@ -128,18 +129,13 @@
 
 ---
 
-### [~] Задача 1 (`Track 07.E`): `track_07e_sar_self_healing_persistence_and_loop_guard_20261227` — Укрепление ядра САР + База самообучения LLM (`LlmExperienceStore` с записью успехов/неудач и монотонным затвором)
+### [x] Задача 1 (`Track 07.E`): `track_07e_sar_self_healing_persistence_and_loop_guard_20261227` — Укрепление ядра САР + База самообучения LLM (`LlmExperienceStore` с записью успехов/неудач и монотонным затвором)
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (b617ab2, 2026-12-27)`
 - **Спецификация и план:** [spec.md](./tracks/track_07e_sar_self_healing_persistence_and_loop_guard_20261227/spec.md) | [plan.md](./tracks/track_07e_sar_self_healing_persistence_and_loop_guard_20261227/plan.md)
-- **Состав задачи:**
-  1. **База опыта самообучения модели LLM (`LlmExperienceStore` + `MonotonicImprovementRatchet`):** постоянная запись всех успешных и неудачных патчей/ветвлений/действий в SQLite WAL, автоматическая подстановка накопленного опыта (`verified_successes` + `forbidden_failures`) в системный контекст `AiSupervisorAdvisor`, блокировка повторного применения заведомо провальных селекторов и монотонный затвор (`score[k] >= score[k-1]`).
-  2. **Автосохранение проверенных патчей (`Verified Selector Patch Persistence`) и откат провальных (`rolled_back`):** запись подтверждённых САР патчей в `EntityVaultDB` (`domain_profiles.json`) и мгновенный откат неудачных патчей с записью в `failures`.
-  3. **Детектор зацикливания экрана (`Stuck Screen / Loop Guard`)** и **проверка фактического ввода в поле (`Post-Type Field Verification`, `verify_text_applied`)**.
 
-### [ ] Задача 2 (`Track 09`): `track_09_parallel_3service_onboarding_and_self_learning_20261227` — Единый параллельный алгоритм регистрации и онбординга **3 сервисов (`Google + Яндекс ID + Proton`)** в параллельных процессах (строго 10 итераций обратной связи и самообучения LLM)
-- **Зависимость:** открывается строго после завершения Ступеней 1–3 **Задачи 1**.
-- **Состав задачи:**
-  - Единый JSON-блок `adaptive_web_register` + карточка персоны `OnboardingPersona` в `EntityVaultDB` (предсохранение реквизитов до отправки формы + политика `skip_if_active` + строгая HITL-пауза `paused_operator` на любых экранах `CAPTCHA / SMS / 2FA`) для **3 сервисов сразу: `Google`, `Яндекс ID`, `Proton`**.
-  - Параллельный мультипроцессный движок калибровки `ParallelServiceCalibrationEngine` (`3` параллельных процесса: `google.com`, `ya.ru`, `proton.me`), выполняющий **строго 10 итераций замкнутой обратной связи**: параллельный запуск 3 сервисов → сбор всех проблем → подача проблем в начало процесса с консультацией LLM (`grok-4.7`) и памятью `LlmExperienceStore` → применение правок и отсев регрессий через `MonotonicImprovementRatchet` (`score[k] >= score[k-1]`) → фиксация отчёта всех 10 итераций в `./artifacts/`.
+### [x] Задача 2 (`Track 09`): `track_09_parallel_3service_onboarding_and_self_learning_20261227` — Единый параллельный алгоритм регистрации и онбординга **3 сервисов (`Google + Яндекс ID + Proton`)** в параллельных процессах (строго 10 итераций обратной связи и самообучения LLM)
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (10/10 итераций, 1.0000 с живой grok-4.7, 2026-12-27)`
+- **Спецификация, план и отчёт:** [spec.md](./tracks/track_09_parallel_3service_onboarding_and_self_learning_20261227/spec.md) | [plan.md](./tracks/track_09_parallel_3service_onboarding_and_self_learning_20261227/plan.md) | [24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md](../artifacts/24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md)
 
 ### [ ] Задача 3 (`Track 10`): `track_10_universal_cms_and_wordpress_registration` — Универсальная регистрация на произвольных сайтах и CMS (эталон — **`WordPress`**) на самообучающемся контуре
 - **Зависимость:** открывается строго после завершения Ступеней 1–3 **Задачи 2**.

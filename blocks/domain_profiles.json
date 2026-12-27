@@ -5,7 +5,12 @@
       "domain": "automationexercise.com",
       "title_ru": "AutomationExercise (Веб-магазин)",
       "default_login_url": "https://automationexercise.com/login",
+      "default_register_url": "https://automationexercise.com/login",
+      "email_suffix": "",
       "two_step_flow": false,
+      "requires_identity_step": false,
+      "requires_username_next_step": false,
+      "requires_password_confirm": false,
       "entry_login_button_selectors": [
         {
           "text_contains": "Signup / Login"
@@ -62,7 +67,12 @@
       "domain": "google.com",
       "title_ru": "Google Аккаунт (google.com)",
       "default_login_url": "https://accounts.google.com/AddSession?hl=ru",
+      "default_register_url": "https://accounts.google.com/signup?hl=ru",
+      "email_suffix": "@gmail.com",
       "two_step_flow": true,
+      "requires_identity_step": true,
+      "requires_username_next_step": true,
+      "requires_password_confirm": true,
       "entry_login_button_selectors": [
         {
           "text": "Войти"
@@ -182,6 +192,122 @@
           "text_contains": "Google Account"
         }
       ],
+      "entry_register_button_selectors": [
+        {
+          "text_contains": "Создать аккаунт"
+        },
+        {
+          "text_contains": "Create account"
+        },
+        {
+          "text_contains": "Для личного использования"
+        }
+      ],
+      "first_name_input_selectors": [
+        {
+          "resource_id": "firstName"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Имя"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "First name"
+        }
+      ],
+      "last_name_input_selectors": [
+        {
+          "resource_id": "lastName"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Фамилия"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Last name"
+        }
+      ],
+      "register_username_input_selectors": [
+        {
+          "resource_id": "Username"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Имя пользователя"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Username"
+        }
+      ],
+      "register_password_input_selectors": [
+        {
+          "resource_id": "Passwd"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Пароль"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Password"
+        }
+      ],
+      "register_password_confirm_selectors": [
+        {
+          "resource_id": "PasswdAgain"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Подтвердить"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Confirm"
+        }
+      ],
+      "register_next_button_selectors": [
+        {
+          "resource_id": "collectNameNext"
+        },
+        {
+          "resource_id": "next"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Далее"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Next"
+        }
+      ],
+      "register_submit_button_selectors": [
+        {
+          "resource_id": "createpasswordNext"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Далее"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Next"
+        }
+      ],
+      "register_terms_selectors": [
+        {
+          "resource_id": "termsofserviceNext"
+        },
+        {
+          "text_contains": "Принимаю"
+        },
+        {
+          "text_contains": "I agree"
+        }
+      ],
       "step_overrides": {},
       "updated_at_ms": 1798370000000
     },
@@ -189,7 +315,12 @@
       "domain": "proton.me",
       "title_ru": "Proton Account (account.proton.me)",
       "default_login_url": "https://account.proton.me/login",
+      "default_register_url": "https://account.proton.me/mail/signup",
+      "email_suffix": "@proton.me",
       "two_step_flow": false,
+      "requires_identity_step": false,
+      "requires_username_next_step": false,
+      "requires_password_confirm": true,
       "entry_login_button_selectors": [
         {
           "text": "Sign in"
@@ -268,7 +399,79 @@
           "text_contains": "Входящие"
         },
         {
-          "text_contains": "Account"
+          "text_contains": "New message"
+        },
+        {
+          "text_contains": "Написать"
+        }
+      ],
+      "entry_register_button_selectors": [
+        {
+          "text_contains": "Create a free account"
+        },
+        {
+          "text_contains": "Proton Free"
+        },
+        {
+          "text_contains": "Get Proton for free"
+        }
+      ],
+      "register_username_input_selectors": [
+        {
+          "resource_id": "username"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Username"
+        }
+      ],
+      "register_password_input_selectors": [
+        {
+          "resource_id": "password"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Password"
+        }
+      ],
+      "register_password_confirm_selectors": [
+        {
+          "resource_id": "repeat-password"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Repeat password"
+        }
+      ],
+      "register_next_button_selectors": [
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Continue"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Create account"
+        }
+      ],
+      "register_submit_button_selectors": [
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Create account"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Создать аккаунт"
+        }
+      ],
+      "register_terms_selectors": [
+        {
+          "text_contains": "Start using Proton"
+        },
+        {
+          "text_contains": "Next"
+        },
+        {
+          "text_contains": "Skip"
         }
       ],
       "step_overrides": {},
@@ -278,7 +481,12 @@
       "domain": "ya.ru",
       "title_ru": "Яндекс ID (ya.ru / passport.yandex.ru)",
       "default_login_url": "https://passport.yandex.ru/auth",
+      "default_register_url": "https://passport.yandex.ru/registration",
+      "email_suffix": "@yandex.ru",
       "two_step_flow": true,
+      "requires_identity_step": true,
+      "requires_username_next_step": true,
+      "requires_password_confirm": true,
       "entry_login_button_selectors": [
         {
           "text": "Войти"
@@ -373,6 +581,111 @@
         },
         {
           "text_contains": "Почта"
+        }
+      ],
+      "entry_register_button_selectors": [
+        {
+          "text_contains": "Создать ID"
+        },
+        {
+          "text_contains": "Для себя"
+        },
+        {
+          "text_contains": "Зарегистрироваться"
+        }
+      ],
+      "first_name_input_selectors": [
+        {
+          "resource_id": "firstname"
+        },
+        {
+          "resource_id": "passp-field-firstname"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Имя"
+        }
+      ],
+      "last_name_input_selectors": [
+        {
+          "resource_id": "lastname"
+        },
+        {
+          "resource_id": "passp-field-lastname"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Фамилия"
+        }
+      ],
+      "register_username_input_selectors": [
+        {
+          "resource_id": "login"
+        },
+        {
+          "resource_id": "passp-field-login"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Придумайте логин"
+        }
+      ],
+      "register_password_input_selectors": [
+        {
+          "resource_id": "password"
+        },
+        {
+          "resource_id": "passp-field-passwd"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Придумайте пароль"
+        }
+      ],
+      "register_password_confirm_selectors": [
+        {
+          "resource_id": "password_confirm"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Повторите пароль"
+        }
+      ],
+      "register_next_button_selectors": [
+        {
+          "resource_id": "passp:sign-in"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Далее"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Продолжить"
+        }
+      ],
+      "register_submit_button_selectors": [
+        {
+          "resource_id": "passp:register"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Зарегистрироваться"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Далее"
+        }
+      ],
+      "register_terms_selectors": [
+        {
+          "text_contains": "Принимаю"
+        },
+        {
+          "text_contains": "Зарегистрироваться"
+        },
+        {
+          "text_contains": "Готово"
         }
       ],
       "step_overrides": {},

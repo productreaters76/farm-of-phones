@@ -1,0 +1,1101 @@
+schema_version: '1.4'
+id: blueprint_parallel_3service_onboarding
+name: '6. Сборка: Ассистивная регистрация и сессии (Google -> Яндекс ID -> Proton)'
+description: Единый ассистивный конвейер регистрации и закрепления постоянных сессий
+  Google, Яндекс ID и Proton с предсохранением паролей в EntityVaultDB, пропуском
+  активных сессий (skip_if_active) и чистой передачей SMS/CAPTCHA человеку.
+variables:
+  b1_google_reg__register_url: https://accounts.google.com/signup?hl=ru
+  b1_google_reg__first_name: Алексей
+  b1_google_reg__last_name: Смирнов
+  b1_google_reg__username: alexey.assist.2026
+  b1_google_reg__password: Pf!9C8bUx1eu78OBAa
+  b2_yandex_reg__register_url: https://passport.yandex.ru/registration
+  b2_yandex_reg__first_name: Алексей
+  b2_yandex_reg__last_name: Смирнов
+  b2_yandex_reg__username: alexey.assist.2026
+  b2_yandex_reg__password: Pf!9s3zD8vAK8vJEAa
+  b3_proton_reg__register_url: https://account.proton.me/mail/signup
+  b3_proton_reg__first_name: Алексей
+  b3_proton_reg__last_name: Смирнов
+  b3_proton_reg__username: alexey.assist.2026
+  b3_proton_reg__password: Pf!9nLifoIr5nGjAAa
+human_profile:
+  reading_pause_ms:
+  - 260
+  - 540
+  typing_wpm_range:
+  - 64
+  - 86
+  tap_gaussian_sigma: 0.16
+  swipe_curvature:
+  - 0.06
+  - 0.14
+blocks:
+- block_id: b1_google_reg
+  kind: service_action
+  title: ''
+  service_id: adaptive_web_register
+  action_id: adaptive_register
+  session_policy: skip_if_active
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    register_url: https://accounts.google.com/signup?hl=ru
+    first_name: Алексей
+    last_name: Смирнов
+    username: alexey.assist.2026
+    password: ''
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+- block_id: b2_yandex_reg
+  kind: service_action
+  title: ''
+  service_id: adaptive_web_register
+  action_id: adaptive_register
+  session_policy: skip_if_active
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    register_url: https://passport.yandex.ru/registration
+    first_name: Алексей
+    last_name: Смирнов
+    username: alexey.assist.2026
+    password: ''
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+- block_id: b3_proton_reg
+  kind: service_action
+  title: ''
+  service_id: adaptive_web_register
+  action_id: adaptive_register
+  session_policy: skip_if_active
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    register_url: https://account.proton.me/mail/signup
+    first_name: Алексей
+    last_name: Смирнов
+    username: alexey.assist.2026
+    password: ''
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+steps:
+- title: Открыть регистрацию google.com
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__open_register
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{b1_google_reg__register_url}}'
+- title: Развилка старта регистрации (google.com)
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__branch_entry
+  action: branch_on_element
+  timeout_ms: 2200
+  cases:
+  - label: Сессия уже активна -> Пропустить регистрацию
+    selector:
+      any_of: &id006
+      - text_contains: Добро пожаловать
+      - text_contains: Welcome
+      - text_contains: Аккаунт Google
+      - text_contains: Google Account
+    goto: b1_google_reg__verify_registered_session
+  - label: Анкета регистрации уже открыта
+    selector:
+      any_of: &id002
+      - resource_id: firstName
+      - class_name: android.widget.EditText
+        content_desc: Имя
+      - class_name: android.widget.EditText
+        content_desc: First name
+    goto: b1_google_reg__type_first_name
+  - label: Нажать кнопку начала регистрации
+    selector:
+      any_of: &id001
+      - text_contains: Создать аккаунт
+      - text_contains: Create account
+      - text_contains: Для личного использования
+    goto: b1_google_reg__tap_entry_register
+  default_goto: b1_google_reg__tap_entry_register
+  default_label: Переход к кнопке регистрации
+- title: Нажать кнопку создания аккаунта (google.com)
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__tap_entry_register
+  action: human_tap
+  branch_only: true
+  next_step_id: b1_google_reg__wait_first_name
+  timeout_ms: 6000
+  selector:
+    any_of: *id001
+- title: Дождаться поля Имени (google.com)
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__wait_first_name
+  action: wait_for_element
+  timeout_ms: 12000
+  selector:
+    any_of: *id002
+- title: Ввести Имя по Gboard
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__type_first_name
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id002
+  text: '{{b1_google_reg__first_name}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Ввести Фамилию по Gboard
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__type_last_name
+  action: human_type
+  optional: true
+  timeout_ms: 8000
+  selector:
+    any_of:
+    - resource_id: lastName
+    - class_name: android.widget.EditText
+      content_desc: Фамилия
+    - class_name: android.widget.EditText
+      content_desc: Last name
+  text: '{{b1_google_reg__last_name}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Скрыть клавиатуру после имени
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__hide_kbd_identity
+  action: press_key
+  key: back
+- title: Перейти от имени к выбору логина
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__tap_identity_next
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of:
+    - resource_id: collectNameNext
+    - resource_id: next
+    - class_name: android.widget.Button
+      text_contains: Далее
+    - class_name: android.widget.Button
+      text_contains: Next
+- title: Дождаться поля логина (google.com)
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__wait_reg_username
+  action: wait_for_element
+  timeout_ms: 12000
+  selector:
+    any_of: &id003
+    - resource_id: Username
+    - class_name: android.widget.EditText
+      content_desc: Имя пользователя
+    - class_name: android.widget.EditText
+      content_desc: Username
+- title: Ввести желаемый логин по Gboard
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__type_reg_username
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id003
+  text: '{{b1_google_reg__username}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Скрыть клавиатуру после логина
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__hide_kbd_username
+  action: press_key
+  key: back
+- title: Подтвердить выбор логина («Далее»)
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__tap_username_next
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of:
+    - resource_id: collectNameNext
+    - resource_id: next
+    - class_name: android.widget.Button
+      text_contains: Далее
+    - class_name: android.widget.Button
+      text_contains: Next
+- title: Дождаться поля создания пароля (google.com)
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__wait_reg_password
+  action: wait_for_element
+  timeout_ms: 12000
+  selector:
+    any_of: &id004
+    - resource_id: Passwd
+    - class_name: android.widget.EditText
+      content_desc: Пароль
+    - class_name: android.widget.EditText
+      content_desc: Password
+- title: Ввести новый пароль по Gboard
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__type_reg_password
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id004
+  text: '{{b1_google_reg__password}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Повторить пароль для подтверждения
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__type_reg_password_confirm
+  action: human_type
+  optional: true
+  timeout_ms: 6000
+  selector:
+    any_of:
+    - resource_id: PasswdAgain
+    - class_name: android.widget.EditText
+      content_desc: Подтвердить
+    - class_name: android.widget.EditText
+      content_desc: Confirm
+  text: '{{b1_google_reg__password}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Скрыть клавиатуру перед отправкой анкеты
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__hide_kbd_reg_pwd
+  action: press_key
+  key: back
+- title: Прокрутить к кнопке завершения анкеты
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__scroll_to_reg_submit
+  action: scroll_to_element
+  optional: true
+  direction: up
+  max_swipes: 2
+  distance_ratio: 0.34
+  selector:
+    any_of: &id005
+    - resource_id: createpasswordNext
+    - class_name: android.widget.Button
+      text_contains: Далее
+    - class_name: android.widget.Button
+      text_contains: Next
+- title: Отправить анкету регистрации (google.com)
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__tap_reg_submit
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of: *id005
+- title: 'Развилка после анкеты: Сессия / Условия / Проверка человеком (google.com)'
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__branch_post_submit
+  action: branch_on_element
+  timeout_ms: 2000
+  cases:
+  - label: Кабинет уже открыт -> Подтвердить сессию
+    selector:
+      any_of: *id006
+    goto: b1_google_reg__verify_registered_session
+  - label: Экран принятия условий сервиса
+    selector:
+      any_of: &id007
+      - resource_id: termsofserviceNext
+      - text_contains: Принимаю
+      - text_contains: I agree
+    goto: b1_google_reg__tap_accept_terms
+  - label: Рубеж проверки человеком (SMS / Код / CAPTCHA) -> Пауза HITL
+    selector:
+      any_of: &id014
+      - text_contains: Verify you are human
+      - text_contains: Подтвердите
+      - text_contains: Код подтверждения
+      - text_contains: SMS
+      - resource_id: recaptcha-anchor
+      - resource_id: hcaptcha
+      - resource_id: otp_input
+    goto: b1_google_reg__pause_human_verification
+  default_goto: b1_google_reg__pause_human_verification
+  default_label: Защитный шаг (SMS / Код / CAPTCHA) -> Пауза для человека (HITL)
+- title: '👤 Пауза для человека: Подтверждение регистрации (google.com)'
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__pause_human_verification
+  action: pause_for_operator
+  branch_only: true
+  next_step_id: b1_google_reg__branch_after_human
+  message: Сервис google.com запросил подтверждение человеком (SMS-код, Email-код
+    или защитный виджет). Логин и пароль уже сохранены в БД сущностей EntityVaultDB.
+    Выполните подтверждение один раз в окне смартфона и нажмите «▶ Продолжить».
+- title: Развилка после подтверждения человеком (google.com)
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__branch_after_human
+  action: branch_on_element
+  branch_only: true
+  timeout_ms: 1800
+  cases:
+  - label: Сессия уже открыта
+    selector:
+      any_of: *id006
+    goto: b1_google_reg__verify_registered_session
+  default_goto: b1_google_reg__tap_accept_terms
+  default_label: Принять финальные условия сервиса
+- title: Принять условия сервиса (google.com)
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_reg__tap_accept_terms
+  action: human_tap
+  branch_only: true
+  next_step_id: b1_google_reg__verify_registered_session
+  timeout_ms: 6000
+  selector:
+    any_of: *id007
+- title: Подтвердить закрепление сессии (google.com)
+  block_id: b1_google_reg
+  block_title: 🆕 Ассистивная регистрация (google.com)
+  service_id: adaptive_web_register
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Подтвердить создание аккаунта или активную постоянную сессию на google.com
+  id: b1_google_reg__verify_registered_session
+  action: assert_element
+  timeout_ms: 15000
+  next_step_id: b2_yandex_reg__open_register
+  selector:
+    any_of: *id006
+- title: Открыть регистрацию ya.ru
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__open_register
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{b2_yandex_reg__register_url}}'
+- title: Развилка старта регистрации (ya.ru)
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__branch_entry
+  action: branch_on_element
+  timeout_ms: 2200
+  cases:
+  - label: Сессия уже активна -> Пропустить регистрацию
+    selector:
+      any_of: &id013
+      - text_contains: Яндекс ID
+      - text_contains: Профиль
+      - text_contains: Почта
+    goto: b2_yandex_reg__verify_registered_session
+  - label: Анкета регистрации уже открыта
+    selector:
+      any_of: &id009
+      - resource_id: firstname
+      - resource_id: passp-field-firstname
+      - class_name: android.widget.EditText
+        content_desc: Имя
+    goto: b2_yandex_reg__type_first_name
+  - label: Нажать кнопку начала регистрации
+    selector:
+      any_of: &id008
+      - text_contains: Создать ID
+      - text_contains: Для себя
+      - text_contains: Зарегистрироваться
+    goto: b2_yandex_reg__tap_entry_register
+  default_goto: b2_yandex_reg__tap_entry_register
+  default_label: Переход к кнопке регистрации
+- title: Нажать кнопку создания аккаунта (ya.ru)
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__tap_entry_register
+  action: human_tap
+  branch_only: true
+  next_step_id: b2_yandex_reg__wait_first_name
+  timeout_ms: 6000
+  selector:
+    any_of: *id008
+- title: Дождаться поля Имени (ya.ru)
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__wait_first_name
+  action: wait_for_element
+  timeout_ms: 12000
+  selector:
+    any_of: *id009
+- title: Ввести Имя по Gboard
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__type_first_name
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id009
+  text: '{{b2_yandex_reg__first_name}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Ввести Фамилию по Gboard
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__type_last_name
+  action: human_type
+  optional: true
+  timeout_ms: 8000
+  selector:
+    any_of:
+    - resource_id: lastname
+    - resource_id: passp-field-lastname
+    - class_name: android.widget.EditText
+      content_desc: Фамилия
+  text: '{{b2_yandex_reg__last_name}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Скрыть клавиатуру после имени
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__hide_kbd_identity
+  action: press_key
+  key: back
+- title: Перейти от имени к выбору логина
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__tap_identity_next
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of:
+    - resource_id: passp:sign-in
+    - class_name: android.widget.Button
+      text_contains: Далее
+    - class_name: android.widget.Button
+      text_contains: Продолжить
+- title: Дождаться поля логина (ya.ru)
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__wait_reg_username
+  action: wait_for_element
+  timeout_ms: 12000
+  selector:
+    any_of: &id010
+    - resource_id: login
+    - resource_id: passp-field-login
+    - class_name: android.widget.EditText
+      content_desc: Придумайте логин
+- title: Ввести желаемый логин по Gboard
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__type_reg_username
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id010
+  text: '{{b2_yandex_reg__username}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Скрыть клавиатуру после логина
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__hide_kbd_username
+  action: press_key
+  key: back
+- title: Подтвердить выбор логина («Далее»)
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__tap_username_next
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of:
+    - resource_id: passp:sign-in
+    - class_name: android.widget.Button
+      text_contains: Далее
+    - class_name: android.widget.Button
+      text_contains: Продолжить
+- title: Дождаться поля создания пароля (ya.ru)
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__wait_reg_password
+  action: wait_for_element
+  timeout_ms: 12000
+  selector:
+    any_of: &id011
+    - resource_id: password
+    - resource_id: passp-field-passwd
+    - class_name: android.widget.EditText
+      content_desc: Придумайте пароль
+- title: Ввести новый пароль по Gboard
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__type_reg_password
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id011
+  text: '{{b2_yandex_reg__password}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Повторить пароль для подтверждения
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__type_reg_password_confirm
+  action: human_type
+  optional: true
+  timeout_ms: 6000
+  selector:
+    any_of:
+    - resource_id: password_confirm
+    - class_name: android.widget.EditText
+      content_desc: Повторите пароль
+  text: '{{b2_yandex_reg__password}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Скрыть клавиатуру перед отправкой анкеты
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__hide_kbd_reg_pwd
+  action: press_key
+  key: back
+- title: Прокрутить к кнопке завершения анкеты
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__scroll_to_reg_submit
+  action: scroll_to_element
+  optional: true
+  direction: up
+  max_swipes: 2
+  distance_ratio: 0.34
+  selector:
+    any_of: &id012
+    - resource_id: passp:register
+    - class_name: android.widget.Button
+      text_contains: Зарегистрироваться
+    - class_name: android.widget.Button
+      text_contains: Далее
+- title: Отправить анкету регистрации (ya.ru)
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__tap_reg_submit
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of: *id012
+- title: 'Развилка после анкеты: Сессия / Условия / Проверка человеком (ya.ru)'
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__branch_post_submit
+  action: branch_on_element
+  timeout_ms: 2000
+  cases:
+  - label: Кабинет уже открыт -> Подтвердить сессию
+    selector:
+      any_of: *id013
+    goto: b2_yandex_reg__verify_registered_session
+  - label: Экран принятия условий сервиса
+    selector:
+      any_of: &id015
+      - text_contains: Принимаю
+      - text_contains: Зарегистрироваться
+      - text_contains: Готово
+    goto: b2_yandex_reg__tap_accept_terms
+  - label: Рубеж проверки человеком (SMS / Код / CAPTCHA) -> Пауза HITL
+    selector:
+      any_of: *id014
+    goto: b2_yandex_reg__pause_human_verification
+  default_goto: b2_yandex_reg__pause_human_verification
+  default_label: Защитный шаг (SMS / Код / CAPTCHA) -> Пауза для человека (HITL)
+- title: '👤 Пауза для человека: Подтверждение регистрации (ya.ru)'
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__pause_human_verification
+  action: pause_for_operator
+  branch_only: true
+  next_step_id: b2_yandex_reg__branch_after_human
+  message: Сервис ya.ru запросил подтверждение человеком (SMS-код, Email-код или защитный
+    виджет). Логин и пароль уже сохранены в БД сущностей EntityVaultDB. Выполните
+    подтверждение один раз в окне смартфона и нажмите «▶ Продолжить».
+- title: Развилка после подтверждения человеком (ya.ru)
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__branch_after_human
+  action: branch_on_element
+  branch_only: true
+  timeout_ms: 1800
+  cases:
+  - label: Сессия уже открыта
+    selector:
+      any_of: *id013
+    goto: b2_yandex_reg__verify_registered_session
+  default_goto: b2_yandex_reg__tap_accept_terms
+  default_label: Принять финальные условия сервиса
+- title: Принять условия сервиса (ya.ru)
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_reg__tap_accept_terms
+  action: human_tap
+  branch_only: true
+  next_step_id: b2_yandex_reg__verify_registered_session
+  timeout_ms: 6000
+  selector:
+    any_of: *id015
+- title: Подтвердить закрепление сессии (ya.ru)
+  block_id: b2_yandex_reg
+  block_title: 🆕 Ассистивная регистрация (ya.ru)
+  service_id: adaptive_web_register
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Подтвердить создание аккаунта или активную постоянную сессию на ya.ru
+  id: b2_yandex_reg__verify_registered_session
+  action: assert_element
+  timeout_ms: 15000
+  next_step_id: b3_proton_reg__open_register
+  selector:
+    any_of: *id013
+- title: Открыть регистрацию proton.me
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__open_register
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{b3_proton_reg__register_url}}'
+- title: Развилка старта регистрации (proton.me)
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__branch_entry
+  action: branch_on_element
+  timeout_ms: 2200
+  cases:
+  - label: Сессия уже активна -> Пропустить регистрацию
+    selector:
+      any_of: &id020
+      - text_contains: Inbox
+      - text_contains: Входящие
+      - text_contains: New message
+      - text_contains: Написать
+    goto: b3_proton_reg__verify_registered_session
+  - label: Анкета регистрации уже открыта
+    selector:
+      any_of: &id017
+      - resource_id: username
+      - class_name: android.widget.EditText
+        content_desc: Username
+    goto: b3_proton_reg__type_reg_username
+  - label: Нажать кнопку начала регистрации
+    selector:
+      any_of: &id016
+      - text_contains: Create a free account
+      - text_contains: Proton Free
+      - text_contains: Get Proton for free
+    goto: b3_proton_reg__tap_entry_register
+  default_goto: b3_proton_reg__tap_entry_register
+  default_label: Переход к кнопке регистрации
+- title: Нажать кнопку создания аккаунта (proton.me)
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__tap_entry_register
+  action: human_tap
+  branch_only: true
+  next_step_id: b3_proton_reg__wait_reg_username
+  timeout_ms: 6000
+  selector:
+    any_of: *id016
+- title: Дождаться поля логина (proton.me)
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__wait_reg_username
+  action: wait_for_element
+  timeout_ms: 12000
+  selector:
+    any_of: *id017
+- title: Ввести желаемый логин по Gboard
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__type_reg_username
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id017
+  text: '{{b3_proton_reg__username}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Скрыть клавиатуру после логина
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__hide_kbd_username
+  action: press_key
+  key: back
+- title: Дождаться поля создания пароля (proton.me)
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__wait_reg_password
+  action: wait_for_element
+  timeout_ms: 12000
+  selector:
+    any_of: &id018
+    - resource_id: password
+    - class_name: android.widget.EditText
+      content_desc: Password
+- title: Ввести новый пароль по Gboard
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__type_reg_password
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id018
+  text: '{{b3_proton_reg__password}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Повторить пароль для подтверждения
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__type_reg_password_confirm
+  action: human_type
+  optional: true
+  timeout_ms: 6000
+  selector:
+    any_of:
+    - resource_id: repeat-password
+    - class_name: android.widget.EditText
+      content_desc: Repeat password
+  text: '{{b3_proton_reg__password}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 120
+- title: Скрыть клавиатуру перед отправкой анкеты
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__hide_kbd_reg_pwd
+  action: press_key
+  key: back
+- title: Прокрутить к кнопке завершения анкеты
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__scroll_to_reg_submit
+  action: scroll_to_element
+  optional: true
+  direction: up
+  max_swipes: 2
+  distance_ratio: 0.34
+  selector:
+    any_of: &id019
+    - class_name: android.widget.Button
+      text_contains: Create account
+    - class_name: android.widget.Button
+      text_contains: Создать аккаунт
+- title: Отправить анкету регистрации (proton.me)
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__tap_reg_submit
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of: *id019
+- title: 'Развилка после анкеты: Сессия / Условия / Проверка человеком (proton.me)'
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__branch_post_submit
+  action: branch_on_element
+  timeout_ms: 2000
+  cases:
+  - label: Кабинет уже открыт -> Подтвердить сессию
+    selector:
+      any_of: *id020
+    goto: b3_proton_reg__verify_registered_session
+  - label: Экран принятия условий сервиса
+    selector:
+      any_of: &id021
+      - text_contains: Start using Proton
+      - text_contains: Next
+      - text_contains: Skip
+    goto: b3_proton_reg__tap_accept_terms
+  - label: Рубеж проверки человеком (SMS / Код / CAPTCHA) -> Пауза HITL
+    selector:
+      any_of: *id014
+    goto: b3_proton_reg__pause_human_verification
+  default_goto: b3_proton_reg__pause_human_verification
+  default_label: Защитный шаг (SMS / Код / CAPTCHA) -> Пауза для человека (HITL)
+- title: '👤 Пауза для человека: Подтверждение регистрации (proton.me)'
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__pause_human_verification
+  action: pause_for_operator
+  branch_only: true
+  next_step_id: b3_proton_reg__branch_after_human
+  message: Сервис proton.me запросил подтверждение человеком (SMS-код, Email-код или
+    защитный виджет). Логин и пароль уже сохранены в БД сущностей EntityVaultDB. Выполните
+    подтверждение один раз в окне смартфона и нажмите «▶ Продолжить».
+- title: Развилка после подтверждения человеком (proton.me)
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__branch_after_human
+  action: branch_on_element
+  branch_only: true
+  timeout_ms: 1800
+  cases:
+  - label: Сессия уже открыта
+    selector:
+      any_of: *id020
+    goto: b3_proton_reg__verify_registered_session
+  default_goto: b3_proton_reg__tap_accept_terms
+  default_label: Принять финальные условия сервиса
+- title: Принять условия сервиса (proton.me)
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_reg__tap_accept_terms
+  action: human_tap
+  branch_only: true
+  next_step_id: b3_proton_reg__verify_registered_session
+  timeout_ms: 6000
+  selector:
+    any_of: *id021
+- title: Подтвердить закрепление сессии (proton.me)
+  block_id: b3_proton_reg
+  block_title: 🆕 Ассистивная регистрация (proton.me)
+  service_id: adaptive_web_register
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Подтвердить создание аккаунта или активную постоянную сессию на proton.me
+  id: b3_proton_reg__verify_registered_session
+  action: assert_element
+  timeout_ms: 15000
+  selector:
+    any_of: *id020

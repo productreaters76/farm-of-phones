@@ -18,6 +18,7 @@ from phonefarm.domain.entity_vault import (
     load_builtin_domain_profiles,
     normalize_service_domain,
 )
+from phonefarm.domain.onboarding_blocks import build_adaptive_web_register_steps
 from phonefarm.domain.scenario import (
     COMPLETE_STEP_ID,
     AiBranchStep,
@@ -773,6 +774,21 @@ def _build_service_action_steps(
             svc=svc,
             variables=variables,
             shared_param_keys=shared_param_keys,
+            entity_vault=entity_vault,
+        )
+    if svc.id == "adaptive_web_register" and act.id == "adaptive_register":
+        return build_adaptive_web_register_steps(
+            block_id=block.block_id,
+            block_title=block.title,
+            service_id=svc.id,
+            service_icon=svc.icon,
+            session_policy=block.session_policy,
+            fault_policy=block.fault_policy,
+            ai_enabled=block.ai_enabled,
+            params=block.params,
+            variables=variables,
+            allocate_var=_allocate_var,
+            apply_domain_overrides=_apply_domain_overrides_to_steps,
             entity_vault=entity_vault,
         )
 
