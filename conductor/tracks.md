@@ -141,8 +141,9 @@
 - **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (WordPress + WooCommerce + CMS 3-process 10-iter 1.0000, 2026-12-27)`
 - **Спецификация и план:** [spec.md](./tracks/track_10_universal_cms_and_wordpress_registration_20261227/spec.md) | [plan.md](./tracks/track_10_universal_cms_and_wordpress_registration_20261227/plan.md)
 
-### [ ] Задача 4 (`Track 11`): `track_11_hands_free_web_and_social_actions` — Hands-Free сценарии действий AI-помощника на разных сайтах (Скролл ленты, Лайки, Любые реакции, Комментирование)
-- **Зависимость:** открывается строго после завершения Ступеней 1–3 **Задачи 3**.
+### [x] Задача 4 (`Track 11`): `track_11_hands_free_web_and_social_actions_20261227` — Hands-Free сценарии действий AI-помощника на разных сайтах (Скролл ленты, Лайки, Любые реакции, Комментирование)
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (4 действия + 3-site 10-iter 1.0000, 2026-12-27)`
+- **Спецификация и план:** [spec.md](./tracks/track_11_hands_free_web_and_social_actions_20261227/spec.md) | [plan.md](./tracks/track_11_hands_free_web_and_social_actions_20261227/plan.md)
 
 ### [ ] Финальный общий этап (Ступень 4 по Задачам 1–4): Выкат на боевой стенд Ubuntu `10.10.31.244` и живая приёмка на физическом `Google Pixel 10a`
 - Выполняется одной раскаткой `./scripts/deploy_to_stand.sh um1@10.10.31.244`, когда появится сетевой доступ к офисному стенду.

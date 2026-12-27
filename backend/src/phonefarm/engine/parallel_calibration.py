@@ -49,6 +49,7 @@ from phonefarm.domain.pfdp import (
 from phonefarm.domain.scenario import (
     AssertElementStep,
     BranchOnElementStep,
+    HumanLongPressStep,
     HumanTapStep,
     HumanTypeStep,
     ScenarioDefinition,
@@ -792,6 +793,7 @@ def _clamp_scenario_timeouts_for_calibration(
                 AssertElementStep,
                 BranchOnElementStep,
                 WaitForElementStep,
+                HumanLongPressStep,
                 HumanTapStep,
                 HumanTypeStep,
             ),

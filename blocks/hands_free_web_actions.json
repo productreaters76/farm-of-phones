@@ -1,0 +1,129 @@
+{
+  "schema_version": "1.5",
+  "id": "hands_free_web_actions",
+  "kind": "service_action",
+  "name": "Hands-Free: Лента, Лайки, Реакции и Комментарии",
+  "icon": "♿",
+  "category": "web",
+  "package": "com.android.chrome",
+  "description": "Модульные действия AI-помощника доступности для пользования любыми сайтами без рук: скролл и чтение ленты, лайки, выбор любых реакций (включая долгое удержание палитры) и публикация комментариев.",
+  "default_fault_policy": "stop_on_error",
+  "actions": [
+    {
+      "id": "feed_scroll_and_read",
+      "intent": "scroll_feed",
+      "name": "Скролл и чтение ленты сайта",
+      "description": "Плавно прокручивает ленту сайта биометрическими свайпами Безье или останавливается на публикации по ключевой теме.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "parameters": [
+        {
+          "key": "target_url",
+          "label_ru": "URL страницы или ленты (current — продолжить на открытой)",
+          "default_value": "https://wordpress.org/news/",
+          "placeholder": "https://example.org/feed/ или current"
+        },
+        {
+          "key": "scroll_swipes",
+          "label_ru": "Количество свайпов прокрутки ленты",
+          "default_value": "3",
+          "placeholder": "3"
+        },
+        {
+          "key": "direction",
+          "label_ru": "Направление свайпа (up — вниз по ленте, down — вверх)",
+          "default_value": "up",
+          "placeholder": "up"
+        },
+        {
+          "key": "focus_topic",
+          "label_ru": "Остановиться на теме / ключевом слове (опционально)",
+          "default_value": "",
+          "placeholder": "Например: искусственный интеллект"
+        }
+      ]
+    },
+    {
+      "id": "leave_like",
+      "intent": "like_post",
+      "name": "Поставить Лайк («Нравится»)",
+      "description": "Находит кнопку «Нравится / Like» у публикации и ставит лайк (с защитой от повторного снятия уже активного лайка).",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "parameters": [
+        {
+          "key": "target_url",
+          "label_ru": "URL публикации (current — текущая открытая страница)",
+          "default_value": "current",
+          "placeholder": "current"
+        },
+        {
+          "key": "target_hint",
+          "label_ru": "Подсказка кнопки лайка (опционально)",
+          "default_value": "Нравится",
+          "placeholder": "Нравится / Like"
+        }
+      ]
+    },
+    {
+      "id": "leave_reaction",
+      "intent": "react_post",
+      "name": "Оставить любую реакцию (🔥 ❤️ 👍 👏 😂)",
+      "description": "Выбирает любую эмодзи- или текстовую реакцию напрямую на панели поста либо открывает палитру реакций биометрическим удержанием пальца.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "parameters": [
+        {
+          "key": "target_url",
+          "label_ru": "URL публикации (current — текущая открытая страница)",
+          "default_value": "current",
+          "placeholder": "current"
+        },
+        {
+          "key": "reaction",
+          "label_ru": "Желаемая реакция (эмодзи или название)",
+          "default_value": "🔥",
+          "placeholder": "🔥, ❤️, 👍, 👏, Спасибо"
+        }
+      ]
+    },
+    {
+      "id": "write_and_post_comment",
+      "intent": "post_comment",
+      "name": "Написать и опубликовать комментарий",
+      "description": "Прокручивает к форме комментариев, набирает текст по Gboard с проверкой ввода, автозаполняет Имя/Email из EntityVaultDB (для гостевых форм WordPress) и отправляет комментарий.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "parameters": [
+        {
+          "key": "target_url",
+          "label_ru": "URL публикации (current — текущая открытая страница)",
+          "default_value": "current",
+          "placeholder": "current"
+        },
+        {
+          "key": "comment_text",
+          "label_ru": "Текст комментария",
+          "default_value": "Спасибо за полезный материал!",
+          "placeholder": "Введите текст комментария"
+        },
+        {
+          "key": "author_name",
+          "label_ru": "Имя автора (для гостевых форм WordPress / блогов)",
+          "default_value": "Алексей Смирнов",
+          "placeholder": "Алексей"
+        },
+        {
+          "key": "author_email",
+          "label_ru": "Email автора (auto — взять из Google/Яндекс/Proton в БД)",
+          "default_value": "auto",
+          "placeholder": "auto"
+        }
+      ],
+      "verification": {
+        "kind": "deterministic_and_ai",
+        "goal_ru": "Подтвердить публикацию комментария или приём на модерацию"
+      }
+    }
+  ]
+}

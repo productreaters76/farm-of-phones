@@ -42,6 +42,7 @@ from phonefarm.domain.scenario import (
     StopAppStep,
     WaitForElementStep,
 )
+from phonefarm.domain.social_interaction_blocks import build_hands_free_social_action_steps
 
 ServiceCategory = Literal["web", "app", "system"]
 SessionPolicyKind = Literal["relogin", "skip_if_active"]
@@ -799,6 +800,21 @@ def _build_service_action_steps(
             service_id=svc.id,
             service_icon=svc.icon,
             session_policy=block.session_policy,
+            fault_policy=block.fault_policy,
+            ai_enabled=block.ai_enabled,
+            params=block.params,
+            variables=variables,
+            allocate_var=_allocate_var,
+            apply_domain_overrides=_apply_domain_overrides_to_steps,
+            entity_vault=entity_vault,
+        )
+    if svc.id == "hands_free_web_actions":
+        return build_hands_free_social_action_steps(
+            action_id=act.id,
+            block_id=block.block_id,
+            block_title=block.title,
+            service_id=svc.id,
+            service_icon=svc.icon,
             fault_policy=block.fault_policy,
             ai_enabled=block.ai_enabled,
             params=block.params,

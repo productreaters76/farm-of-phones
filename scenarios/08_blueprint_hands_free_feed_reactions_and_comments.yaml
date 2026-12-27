@@ -1,0 +1,467 @@
+schema_version: '1.4'
+id: blueprint_hands_free_feed_reactions_and_comments
+name: '8. Сборка Hands-Free: Скролл ленты -> Лайк -> Реакция 🔥 -> Комментарий'
+description: 'Универсальный сценарий AI-помощника доступности для людей с ограниченными
+  возможностями: плавный просмотр ленты сайта, постановка лайка, выбор реакции 🔥 через
+  биометрическую палитру и публикация комментария по Gboard.'
+variables:
+  hf1_scroll__target_url: https://wordpress.org/news/
+  hf3_react__reaction: 🔥
+  hf4_comment__comment_text: Спасибо за полезный материал!
+  hf4_comment__author_name: Алексей Смирнов
+  hf4_comment__author_email: phonefarm.verified.20261220@mailinator.com
+human_profile:
+  reading_pause_ms:
+  - 260
+  - 540
+  typing_wpm_range:
+  - 64
+  - 86
+  tap_gaussian_sigma: 0.16
+  swipe_curvature:
+  - 0.06
+  - 0.14
+blocks:
+- block_id: hf1_scroll
+  kind: service_action
+  title: ''
+  service_id: hands_free_web_actions
+  action_id: feed_scroll_and_read
+  session_policy: relogin
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    target_url: https://wordpress.org/news/
+    scroll_swipes: '3'
+    direction: up
+    focus_topic: ''
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+- block_id: hf2_like
+  kind: service_action
+  title: ''
+  service_id: hands_free_web_actions
+  action_id: leave_like
+  session_policy: relogin
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    target_url: current
+    target_hint: Нравится
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+- block_id: hf3_react
+  kind: service_action
+  title: ''
+  service_id: hands_free_web_actions
+  action_id: leave_reaction
+  session_policy: relogin
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    target_url: current
+    reaction: 🔥
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+- block_id: hf4_comment
+  kind: service_action
+  title: ''
+  service_id: hands_free_web_actions
+  action_id: write_and_post_comment
+  session_policy: relogin
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    target_url: current
+    comment_text: Спасибо за полезный материал!
+    author_name: Алексей Смирнов
+    author_email: auto
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+steps:
+- title: Открыть страницу wordpress.org
+  block_id: hf1_scroll
+  block_title: ♿ Открыть страницу wordpress.org
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf1_scroll__open_target_page
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{hf1_scroll__target_url}}'
+- title: Плавный скролл ленты (1/3)
+  block_id: hf1_scroll
+  block_title: ♿ Плавный скролл ленты (1/3)
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf1_scroll__feed_swipe_1
+  action: human_swipe
+  direction: up
+  distance_ratio: 0.45
+- title: Плавный скролл ленты (2/3)
+  block_id: hf1_scroll
+  block_title: ♿ Плавный скролл ленты (2/3)
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf1_scroll__feed_swipe_2
+  action: human_swipe
+  direction: up
+  distance_ratio: 0.45
+- title: Плавный скролл ленты (3/3)
+  block_id: hf1_scroll
+  block_title: ♿ Плавный скролл ленты (3/3)
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Выполнить плавный просмотр ленты сайта
+  id: hf1_scroll__feed_swipe_3
+  action: human_swipe
+  direction: up
+  distance_ratio: 0.45
+  next_step_id: hf2_like__branch_already_liked
+- title: 'Развилка: Лайк уже поставлен?'
+  block_id: hf2_like
+  block_title: '♿ Развилка: Лайк уже поставлен?'
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf2_like__branch_already_liked
+  action: branch_on_element
+  timeout_ms: 1100
+  cases:
+  - label: Лайк уже активен -> Не снимать повторным нажатием
+    selector:
+      any_of:
+      - text_contains: Вам нравится
+      - text_contains: Liked
+      - content_desc: Unlike
+      - content_desc: Убрать лайк
+    goto: hf2_like__verify_liked
+  default_goto: hf2_like__scroll_to_like
+  default_label: Поставить лайк
+- title: Прокрутить к кнопке «Нравится / Like»
+  block_id: hf2_like
+  block_title: ♿ Прокрутить к кнопке «Нравится / Like»
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf2_like__scroll_to_like
+  action: scroll_to_element
+  optional: true
+  direction: up
+  max_swipes: 2
+  distance_ratio: 0.35
+  selector:
+    any_of: &id001
+    - resource_id: post-like-button
+    - resource_id: like-button
+    - resource_id: wp-ulike-btn
+    - class_name: android.widget.Button
+      text: Нравится
+    - class_name: android.widget.Button
+      text: Like
+    - content_desc: Нравится
+    - content_desc: Like
+- title: Нажать кнопку «Нравится / Like»
+  block_id: hf2_like
+  block_title: ♿ Нажать кнопку «Нравится / Like»
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf2_like__tap_like_button
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of: *id001
+- title: Подтвердить поставленный лайк
+  block_id: hf2_like
+  block_title: ♿ Подтвердить поставленный лайк
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Подтвердить активный лайк на публикации
+  id: hf2_like__verify_liked
+  action: assert_element
+  timeout_ms: 8000
+  next_step_id: hf3_react__branch_reaction_mode
+  selector:
+    any_of:
+    - text_contains: Вам нравится
+    - text_contains: Liked
+    - content_desc: Unlike
+    - content_desc: Убрать лайк
+    - resource_id: post-like-button
+    - resource_id: like-button
+    - resource_id: wp-ulike-btn
+    - class_name: android.widget.Button
+      text: Нравится
+    - class_name: android.widget.Button
+      text: Like
+    - content_desc: Нравится
+    - content_desc: Like
+- title: Развилка палитры реакций (🔥)
+  block_id: hf3_react
+  block_title: ♿ Развилка палитры реакций (🔥)
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf3_react__branch_reaction_mode
+  action: branch_on_element
+  timeout_ms: 1100
+  cases:
+  - label: Реакция 🔥 уже видна -> Нажать сразу
+    selector:
+      any_of: &id002
+      - text: '{{hf3_react__reaction}}'
+      - content_desc: Реакция 🔥
+      - content_desc: '{{hf3_react__reaction}}'
+      - text_contains: '{{hf3_react__reaction}}'
+    goto: hf3_react__tap_reaction_chip
+  default_goto: hf3_react__open_reaction_picker
+  default_label: Удерживать кнопку реакций для открытия палитры
+- title: Открыть палитру реакций долгим удержанием
+  block_id: hf3_react
+  block_title: ♿ Открыть палитру реакций долгим удержанием
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf3_react__open_reaction_picker
+  action: human_long_press
+  branch_only: true
+  duration_ms: 620
+  next_step_id: hf3_react__tap_reaction_chip
+  selector:
+    any_of:
+    - resource_id: post-reaction-trigger
+    - resource_id: reaction-button
+    - text_contains: Добавить реакцию
+    - text_contains: Add reaction
+    - content_desc: Добавить реакцию
+    - content_desc: Add reaction
+    - text: Реакция
+- title: Выбрать реакцию «🔥»
+  block_id: hf3_react
+  block_title: ♿ Выбрать реакцию «🔥»
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf3_react__tap_reaction_chip
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of: *id002
+- title: Подтвердить реакцию «🔥»
+  block_id: hf3_react
+  block_title: ♿ Подтвердить реакцию «🔥»
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Подтвердить установку реакции 🔥 на записи
+  id: hf3_react__verify_reaction_applied
+  action: assert_element
+  timeout_ms: 8000
+  next_step_id: hf4_comment__scroll_to_comment_box
+  selector:
+    any_of:
+    - text_contains: '{{hf3_react__reaction}}'
+    - content_desc: '{{hf3_react__reaction}}'
+- title: Прокрутить к форме комментария
+  block_id: hf4_comment
+  block_title: ♿ Прокрутить к форме комментария
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf4_comment__scroll_to_comment_box
+  action: scroll_to_element
+  optional: true
+  direction: up
+  max_swipes: 3
+  distance_ratio: 0.38
+  selector:
+    any_of: &id003
+    - resource_id: comment
+    - resource_id: comment-input
+    - resource_id: reply-textarea
+    - class_name: android.widget.EditText
+      content_desc: Комментарий
+    - class_name: android.widget.EditText
+      content_desc: Comment
+    - class_name: android.widget.EditText
+      text_contains: Комментарий
+    - class_name: android.widget.EditText
+      text_contains: Write a comment
+- title: Набрать текст комментария по Gboard
+  block_id: hf4_comment
+  block_title: ♿ Набрать текст комментария по Gboard
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf4_comment__type_comment_body
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id003
+  text: '{{hf4_comment__comment_text}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 80
+- title: Заполнить Имя автора (если форма гостевая)
+  block_id: hf4_comment
+  block_title: ♿ Заполнить Имя автора (если форма гостевая)
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf4_comment__type_comment_author
+  action: human_type
+  optional: true
+  timeout_ms: 700
+  selector:
+    any_of:
+    - resource_id: author
+    - resource_id: comment-author
+    - class_name: android.widget.EditText
+      content_desc: Имя
+    - class_name: android.widget.EditText
+      content_desc: Name
+  text: '{{hf4_comment__author_name}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 60
+- title: Заполнить Email автора из БД сущностей (если форма гостевая)
+  block_id: hf4_comment
+  block_title: ♿ Заполнить Email автора из БД сущностей (если форма гостевая)
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf4_comment__type_comment_email
+  action: human_type
+  optional: true
+  timeout_ms: 700
+  selector:
+    any_of:
+    - resource_id: email
+    - resource_id: comment-email
+    - class_name: android.widget.EditText
+      content_desc: Email
+    - class_name: android.widget.EditText
+      content_desc: E-mail
+  text: '{{hf4_comment__author_email}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 60
+- title: Скрыть клавиатуру Gboard перед отправкой
+  block_id: hf4_comment
+  block_title: ♿ Скрыть клавиатуру Gboard перед отправкой
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf4_comment__hide_kbd_comment
+  action: press_key
+  key: back
+- title: Опубликовать комментарий
+  block_id: hf4_comment
+  block_title: ♿ Опубликовать комментарий
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf4_comment__tap_comment_submit
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of:
+    - resource_id: submit
+    - resource_id: comment-submit
+    - class_name: android.widget.Button
+      text_contains: Отправить комментарий
+    - class_name: android.widget.Button
+      text_contains: Post Comment
+    - class_name: android.widget.Button
+      text_contains: Опубликовать
+    - class_name: android.widget.Button
+      text: Отправить
+- title: 'Развилка: Комментарий опубликован или антиспам-проверка?'
+  block_id: hf4_comment
+  block_title: '♿ Развилка: Комментарий опубликован или антиспам-проверка?'
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf4_comment__branch_comment_post_submit
+  action: branch_on_element
+  timeout_ms: 1800
+  cases:
+  - label: Комментарий опубликован / на модерации
+    selector:
+      any_of: &id004
+      - resource_id: published-comment-body
+      - text_contains: Опубликовано
+      - text_contains: ожидает модерации
+      - text_contains: awaiting moderation
+      - text_contains: '{{hf4_comment__comment_text}}'
+    goto: hf4_comment__verify_comment_posted
+  - label: Антиспам / CAPTCHA -> Пауза для человека (HITL)
+    selector:
+      any_of:
+      - text_contains: Verify you are human
+      - resource_id: turnstile-widget
+      - resource_id: recaptcha-anchor
+      - resource_id: hcaptcha
+    goto: hf4_comment__pause_comment_human_gate
+  default_goto: hf4_comment__pause_comment_human_gate
+  default_label: Передача антиспам-проверки человеку (HITL)
+- title: '👤 Пауза оператора: Подтверждение отправки комментария'
+  block_id: hf4_comment
+  block_title: '♿ 👤 Пауза оператора: Подтверждение отправки комментария'
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  id: hf4_comment__pause_comment_human_gate
+  action: pause_for_operator
+  branch_only: true
+  next_step_id: hf4_comment__verify_comment_posted
+  message: Сайт запросил антиспам-проверку перед публикацией комментария. Подтвердите
+    отправку вручную и нажмите «▶ Продолжить».
+- title: Подтвердить публикацию комментария
+  block_id: hf4_comment
+  block_title: ♿ Подтвердить публикацию комментария
+  service_id: hands_free_web_actions
+  fault_policy: isolate_and_continue
+  service_domain: wordpress.org
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Подтвердить публикацию комментария или приём на модерацию
+  id: hf4_comment__verify_comment_posted
+  action: assert_element
+  timeout_ms: 10000
+  selector:
+    any_of: *id004
