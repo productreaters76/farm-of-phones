@@ -1,0 +1,126 @@
+{
+  "schema_version": "1.5",
+  "id": "universal_web_auth",
+  "kind": "service_action",
+  "name": "Универсальная Регистрация и Вход (Любая форма)",
+  "icon": "🔐",
+  "category": "web",
+  "package": "com.android.chrome",
+  "description": "Единый универсальный модуль регистрации и входа для любых сайтов, SPA, форумов и порталов без привязки к CMS. Заполняет поля формы, отправляет и самостоятельно принимает решение по ответу сайта (сессия, подтверждение почты, автопереключение на вход из PostgreSQL или передача CAPTCHA оператору).",
+  "default_fault_policy": "isolate_and_continue",
+  "actions": [
+    {
+      "id": "universal_auth_auto",
+      "intent": "login",
+      "name": "Умный вход или авто-регистрация (по БД PostgreSQL)",
+      "description": "Если в PostgreSQL EntityVaultDB уже есть подтвержденный аккаунт для сайта — входит в него; если сайта еще нет в БД — создает доступ в PostgreSQL и регистрируется на форме.",
+      "supports_ai_branch": true,
+      "supports_session_policy": true,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {
+          "key": "site_url",
+          "label_ru": "Сайт или URL формы",
+          "default_value": "https://example.com"
+        },
+        {
+          "key": "email",
+          "label_ru": "Email (auto = основной ящик из PostgreSQL)",
+          "default_value": "auto"
+        },
+        {
+          "key": "username",
+          "label_ru": "Логин / никнейм (если есть поле)",
+          "default_value": "alexey_assist_2026"
+        },
+        {
+          "key": "display_name",
+          "label_ru": "Имя / Отображаемое имя (если есть поле)",
+          "default_value": "Алексей Смирнов"
+        },
+        {
+          "key": "password",
+          "label_ru": "Пароль (пусто = из PostgreSQL EntityVaultDB)",
+          "default_value": "",
+          "secret": true
+        }
+      ],
+      "verification": {
+        "kind": "deterministic_and_ai",
+        "goal_ru": "Подтвердить активную сессию или завершение регистрации на целевом сайте."
+      }
+    },
+    {
+      "id": "universal_register",
+      "intent": "register",
+      "name": "Универсальная регистрация (любая форма сайта)",
+      "description": "Работает на любой одношаговой или многошаговой форме регистрации без привязки к CMS. Если аккаунт уже существует — система сама переключается на вход из PostgreSQL.",
+      "supports_ai_branch": true,
+      "supports_session_policy": true,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {
+          "key": "site_url",
+          "label_ru": "Сайт или URL регистрации",
+          "default_value": "https://example.com/signup"
+        },
+        {
+          "key": "email",
+          "label_ru": "Email (auto = основной ящик из PostgreSQL)",
+          "default_value": "auto"
+        },
+        {
+          "key": "username",
+          "label_ru": "Желаемый логин / никнейм (если есть поле)",
+          "default_value": "alexey_assist_2026"
+        },
+        {
+          "key": "display_name",
+          "label_ru": "Имя (если есть поле)",
+          "default_value": "Алексей Смирнов"
+        },
+        {
+          "key": "password",
+          "label_ru": "Пароль (пусто = автогенерация и запись в PostgreSQL)",
+          "default_value": "",
+          "secret": true
+        }
+      ],
+      "verification": {
+        "kind": "deterministic_and_ai",
+        "goal_ru": "Подтвердить создание аккаунта, отправку письма подтверждения или вход."
+      }
+    },
+    {
+      "id": "universal_login",
+      "intent": "login",
+      "name": "Универсальный вход (любая форма сайта)",
+      "description": "Универсальный вход для одношаговых и двухшаговых форм («Логин -> Далее -> Пароль») с подгрузкой доступов из PostgreSQL EntityVaultDB.",
+      "supports_ai_branch": true,
+      "supports_session_policy": true,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {
+          "key": "site_url",
+          "label_ru": "Сайт или URL входа",
+          "default_value": "https://example.com/login"
+        },
+        {
+          "key": "login",
+          "label_ru": "Логин или Email (пусто = из PostgreSQL EntityVaultDB)",
+          "default_value": ""
+        },
+        {
+          "key": "password",
+          "label_ru": "Пароль (пусто = из PostgreSQL EntityVaultDB)",
+          "default_value": "",
+          "secret": true
+        }
+      ],
+      "verification": {
+        "kind": "deterministic_and_ai",
+        "goal_ru": "Подтвердить активную авторизованную сессию пользователя на сайте."
+      }
+    }
+  ]
+}

@@ -153,8 +153,9 @@
 - **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (PostgreSQL 17 127.0.0.1:5439, 5 аккаунтов, 68 записей опыта LLM, 2026-12-27)`
 - **Спецификация и план:** [spec.md](./tracks/track_12_postgresql_migration_and_unified_vault_20261227/spec.md) | [plan.md](./tracks/track_12_postgresql_migration_and_unified_vault_20261227/plan.md)
 
-### [ ] Трек 13 (`Задача 2/5`): `track_13_universal_any_form_auth_and_registration_20261227` — Единый универсальный блок регистрации и входа для ЛЮБОЙ формы без привязки к CMS (`universal_web_auth` + автопринятие решений системой после отправки)
-- **Статус:** `ОЖИДАЕТ ЗАВЕРШЕНИЯ ТРЕКА 12`
+### [x] Трек 13 (`Задача 2/5`): `track_13_universal_any_form_auth_and_registration_20261227` — Единый универсальный блок регистрации и входа для ЛЮБОЙ формы без привязки к CMS (`universal_web_auth` + автопринятие решений системой после отправки)
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (universal_web_auth: auto/register/login + PostgreSQL + AI-реакция, 2026-12-27)`
+- **Спецификация и план:** [spec.md](./tracks/track_13_universal_any_form_auth_and_registration_20261227/spec.md) | [plan.md](./tracks/track_13_universal_any_form_auth_and_registration_20261227/plan.md)
 
 ### [ ] Трек 14 (`Задача 3/5`): `track_14_configurable_action_object_and_loops_20261227` — Единый конфигурируемый объект действий (`universal_interaction`: лайк вкл/выкл, рилсы/поток `x100` в цикле FSM, реакции, статьи, комментарии, заполнение профиля, обход страниц сайта)
 - **Статус:** `ОЖИДАЕТ ЗАВЕРШЕНИЯ ТРЕКА 13`

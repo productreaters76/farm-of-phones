@@ -43,6 +43,7 @@ from phonefarm.domain.scenario import (
     WaitForElementStep,
 )
 from phonefarm.domain.social_interaction_blocks import build_hands_free_social_action_steps
+from phonefarm.domain.universal_auth_blocks import build_universal_web_auth_steps
 
 ServiceCategory = Literal["web", "app", "system"]
 SessionPolicyKind = Literal["relogin", "skip_if_active"]
@@ -780,6 +781,22 @@ def _build_service_action_steps(
         )
     if svc.id == "adaptive_web_register" and act.id == "adaptive_register":
         return build_adaptive_web_register_steps(
+            block_id=block.block_id,
+            block_title=block.title,
+            service_id=svc.id,
+            service_icon=svc.icon,
+            session_policy=block.session_policy,
+            fault_policy=block.fault_policy,
+            ai_enabled=block.ai_enabled,
+            params=block.params,
+            variables=variables,
+            allocate_var=_allocate_var,
+            apply_domain_overrides=_apply_domain_overrides_to_steps,
+            entity_vault=entity_vault,
+        )
+    if svc.id == "universal_web_auth":
+        return build_universal_web_auth_steps(
+            action_id=act.id,
             block_id=block.block_id,
             block_title=block.title,
             service_id=svc.id,

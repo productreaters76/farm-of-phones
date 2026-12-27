@@ -1,0 +1,368 @@
+schema_version: '1.4'
+id: blueprint_universal_any_form_auth
+name: '9. Сборка: Универсальный вход и регистрация на любой форме (PostgreSQL + AI)'
+description: 'Единый модуль universal_web_auth без привязки к CMS: автоматический
+  выбор входа или регистрации по БД PostgreSQL, заполнение любых полей формы и самостоятельное
+  решение системы по ответу сайта.'
+variables:
+  u_shop_auto__site_url: https://automationexercise.com/login
+  u_shop_auto__login: ''
+  u_shop_auto__password: ''
+human_profile:
+  reading_pause_ms:
+  - 260
+  - 540
+  typing_wpm_range:
+  - 64
+  - 86
+  tap_gaussian_sigma: 0.16
+  swipe_curvature:
+  - 0.06
+  - 0.14
+blocks:
+- block_id: u_shop_auto
+  kind: service_action
+  title: ''
+  service_id: universal_web_auth
+  action_id: universal_auth_auto
+  session_policy: skip_if_active
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    site_url: https://automationexercise.com/login
+    email: auto
+    username: alexey_assist_2026
+    display_name: Алексей Смирнов
+    password: ''
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+steps:
+- title: Открыть сайт automationexercise.com
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__open_site
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{u_shop_auto__site_url}}'
+  credential_binding:
+    service_domain: automationexercise.com
+    login_url: https://automationexercise.com/login
+    login_var: u_shop_auto__login
+    password_var: u_shop_auto__password
+    require_login: true
+    require_password: true
+- title: Развилка экрана входа (automationexercise.com)
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__branch_login_entry
+  action: branch_on_element
+  timeout_ms: 2000
+  cases:
+  - label: Сессия уже открыта -> Пропустить вход
+    selector:
+      any_of: &id004
+      - text_contains: Выйти
+      - text_contains: Logout
+      - text_contains: Log out
+      - text_contains: Sign out
+      - text_contains: Logged in as
+      - text_contains: Личный кабинет
+      - text_contains: Мой профиль
+      - text_contains: Мой аккаунт
+      - text_contains: Добро пожаловать
+      - text_contains: Inbox
+      - text_contains: Входящие
+      - resource_id: wp-admin-bar-my-account
+    goto: u_shop_auto__verify_universal_logged_in
+  - label: Поле логина/Email уже на экране
+    selector:
+      any_of: &id002
+      - resource_id: login-email
+      - resource_id: identifierId
+      - resource_id: passp-field-login
+      - resource_id: email
+      - resource_id: user_email
+      - resource_id: reg_email
+      - resource_id: signup_email
+      - class_name: android.widget.EditText
+        content_desc: E-mail
+      - class_name: android.widget.EditText
+        content_desc: Email
+      - class_name: android.widget.EditText
+        content_desc: почт
+      - class_name: android.widget.EditText
+        text_contains: Email
+      - class_name: android.widget.EditText
+        text_contains: E-mail
+      - class_name: android.widget.EditText
+        text_contains: почт
+      - resource_id: username
+      - resource_id: user_login
+      - resource_id: reg_username
+      - resource_id: signup_username
+      - resource_id: login
+      - class_name: android.widget.EditText
+        content_desc: Имя пользователя
+      - class_name: android.widget.EditText
+        content_desc: Логин
+      - class_name: android.widget.EditText
+        content_desc: Username
+      - class_name: android.widget.EditText
+        content_desc: Ник
+      - class_name: android.widget.EditText
+    goto: u_shop_auto__type_login_identifier
+  - label: Перейти по кнопке «Войти / Sign in»
+    selector:
+      any_of: &id001
+      - text: Войти
+      - text: Вход
+      - text: Sign in
+      - text: Log in
+      - text: Login
+      - text_contains: Войти
+      - text_contains: Sign in
+      - text_contains: Log in
+    goto: u_shop_auto__tap_entry_login
+  default_goto: u_shop_auto__type_login_identifier
+  default_label: Переход к вводу логина
+- title: Открыть форму входа (automationexercise.com)
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__tap_entry_login
+  action: human_tap
+  branch_only: true
+  next_step_id: u_shop_auto__type_login_identifier
+  timeout_ms: 6000
+  selector:
+    any_of: *id001
+- title: Ввести логин / Email из PostgreSQL по Gboard
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__type_login_identifier
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id002
+  text: '{{u_shop_auto__login}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 90
+- title: 'Развилка: одношаговая или двухшаговая форма пароля'
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__branch_password_visible
+  action: branch_on_element
+  timeout_ms: 900
+  cases:
+  - label: Поле пароля уже на экране -> Ввести сразу
+    selector:
+      any_of: &id003
+      - resource_id: password
+      - resource_id: login-password
+      - resource_id: reg_password
+      - resource_id: signup_password
+      - resource_id: user_pass
+      - resource_id: Passwd
+      - resource_id: passp-field-passwd
+      - class_name: android.widget.EditText
+        content_desc: парол
+      - class_name: android.widget.EditText
+        content_desc: Пароль
+      - class_name: android.widget.EditText
+        content_desc: Password
+      - class_name: android.widget.EditText
+        text_contains: Пароль
+      - class_name: android.widget.EditText
+        text_contains: Password
+    goto: u_shop_auto__type_login_password
+  default_goto: u_shop_auto__tap_login_next
+  default_label: Нажать «Далее / Next» для перехода к паролю
+- title: Нажать «Далее / Next» к шагу пароля
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__tap_login_next
+  action: human_tap
+  branch_only: true
+  next_step_id: u_shop_auto__type_login_password
+  timeout_ms: 6000
+  selector:
+    any_of:
+    - class_name: android.widget.Button
+      text: Далее
+    - class_name: android.widget.Button
+      text: Продолжить
+    - class_name: android.widget.Button
+      text: Next
+    - class_name: android.widget.Button
+      text: Continue
+    - class_name: android.widget.Button
+      text_contains: Далее
+    - class_name: android.widget.Button
+      text_contains: Продолжить
+    - class_name: android.widget.Button
+      text_contains: Next
+    - class_name: android.widget.Button
+      text_contains: Continue
+- title: Ввести пароль из PostgreSQL по Gboard
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__type_login_password
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id003
+  text: '{{u_shop_auto__password}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 90
+- title: Скрыть клавиатуру Gboard
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__hide_kbd_login
+  action: press_key
+  key: back
+- title: Отправить форму входа (automationexercise.com)
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__tap_login_submit
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of:
+    - resource_id: login-submit
+    - resource_id: wp-submit
+    - class_name: android.widget.Button
+      text_contains: Войти
+    - class_name: android.widget.Button
+      text_contains: Вход
+    - class_name: android.widget.Button
+      text_contains: Sign in
+    - class_name: android.widget.Button
+      text_contains: Log in
+    - class_name: android.widget.Button
+      text_contains: Login
+    - class_name: android.widget.Button
+      text_contains: Submit
+    - class_name: android.widget.Button
+      text: Далее
+    - class_name: android.widget.Button
+      text: Продолжить
+    - class_name: android.widget.Button
+      text: Next
+    - class_name: android.widget.Button
+      text: Continue
+    - class_name: android.widget.Button
+      text_contains: Далее
+    - class_name: android.widget.Button
+      text_contains: Продолжить
+    - class_name: android.widget.Button
+      text_contains: Next
+    - class_name: android.widget.Button
+      text_contains: Continue
+- title: 🤖 AI-Решение после отправки входа (automationexercise.com)
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__ai_decide_post_login
+  action: ai_branch
+  goal: 'Проанализируй ответ сайта automationexercise.com после нажатия кнопки входа:
+    если пользователь вошел в кабинет/профиль — выбери session_active; если сайт запросил
+    2FA, SMS-код или CAPTCHA — выбери human_gate.'
+  branches:
+    session_active: u_shop_auto__verify_universal_logged_in
+    human_gate: u_shop_auto__pause_login_human_gate
+  branch_labels:
+    session_active: '🤖 AI: Вход выполнен'
+    human_gate: '🤖 AI: Передать 2FA/CAPTCHA человеку'
+  fallback_goto: u_shop_auto__branch_post_login_ui
+  fallback_label: 🛡️ UI-проверка ответа формы
+- title: Развилка ответа сайта после входа (automationexercise.com)
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__branch_post_login_ui
+  action: branch_on_element
+  timeout_ms: 1800
+  cases:
+  - label: Вход выполнен -> Подтвердить сессию
+    selector:
+      any_of: *id004
+    goto: u_shop_auto__verify_universal_logged_in
+  - label: Защитная проверка (CAPTCHA / 2FA) -> Пауза HITL
+    selector:
+      any_of:
+      - text_contains: Verify you are human
+      - text_contains: Подтвердите, что вы человек
+      - text_contains: Код подтверждения
+      - text_contains: Введите код
+      - resource_id: turnstile-widget
+      - resource_id: recaptcha-anchor
+      - resource_id: hcaptcha
+      - resource_id: otp_input
+    goto: u_shop_auto__pause_login_human_gate
+  default_goto: u_shop_auto__pause_login_human_gate
+  default_label: Передача нестандартного ответа оператору (HITL)
+- title: '👤 Пауза оператора: Проверка входа на automationexercise.com'
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: u_shop_auto__pause_login_human_gate
+  action: pause_for_operator
+  branch_only: true
+  next_step_id: u_shop_auto__verify_universal_logged_in
+  message: Сайт automationexercise.com запросил ручное подтверждение входа (2FA /
+    код / CAPTCHA). Пройдите проверку один раз на экране смартфона и нажмите «▶ Продолжить».
+- title: Подтвердить активную сессию (automationexercise.com)
+  block_id: u_shop_auto
+  block_title: 🔐 Универсальный вход (automationexercise.com)
+  service_id: universal_web_auth
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Подтвердить успешный вход и активную сессию на automationexercise.com
+  id: u_shop_auto__verify_universal_logged_in
+  action: assert_element
+  timeout_ms: 12000
+  selector:
+    any_of: *id004
