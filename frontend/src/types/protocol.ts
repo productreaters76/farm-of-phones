@@ -4,6 +4,337 @@ export const PFVF_CODEC_PNG = 0x03;
 export const PFVF_CODEC_SVG = 0x04;
 
 export type DriverKind = "pfdp_ws" | "adb" | "virtual" | "physical";
+export type ControlTierKind = "tier1_algorithm" | "tier2_ai" | "tier3_operator";
+export type PauseReasonKind =
+  | "manual_pause"
+  | "operator_step"
+  | "security_gate"
+  | "missing_credentials"
+  | "incident_escalation";
+export type BlockFaultPolicy = "stop_on_error" | "isolate_and_continue";
+
+export type IncidentDecisionAction =
+  | "retry_step"
+  | "skip_step"
+  | "fail_run"
+  | "tap_element_and_retry"
+  | "swipe_and_retry"
+  | "jump_to_step"
+  | "patch_step_and_retry"
+  | "navigate_back_and_retry";
+
+export type ModulePresetName = "hybrid_full" | "graph_no_ai" | "sequential_only";
+
+export type ServiceCategory = "web" | "app" | "system";
+export type SessionPolicyKind = "relogin" | "skip_if_active";
+export type BlockKind =
+  | "service_action"
+  | "ai_branch"
+  | "condition_branch"
+  | "operator_pause"
+  | "atomic_step";
+
+export type ConditionKind =
+  | "text_contains"
+  | "text_not_contains"
+  | "resource_id_exists"
+  | "package_is"
+  | "ocr_text_contains"
+  | "ai_context_check";
+
+export type InspectedCanvasBlockMode = "tap" | "type" | "condition";
+
+export type GraphNodeKind = "action" | "branch" | "ai_branch" | "pause" | "terminal";
+export type GraphEdgeKind =
+  | "linear"
+  | "explicit"
+  | "branch_match"
+  | "branch_default"
+  | "ai_branch"
+  | "ai_fallback";
+
+export type GraphOrientation = "horizontal" | "vertical";
+export type NodePositionMap = Record<string, { x: number; y: number }>;
+
+export type TransitionKind =
+  | "linear"
+  | "explicit"
+  | "branch_match"
+  | "branch_default"
+  | "ai_branch"
+  | "ai_fallback"
+  | "ai_healing_jump"
+  | "operator_skip"
+  | "block_fault_isolated";
+
+export interface ActionParameterSpec {
+  key: string;
+  label_ru: string;
+  default_value: string;
+  secret?: boolean;
+  placeholder?: string;
+}
+
+export interface ServiceActionSpec {
+  id: string;
+  intent: string;
+  name: string;
+  description: string;
+  supports_ai_branch: boolean;
+  supports_session_policy: boolean;
+  default_session_policy: SessionPolicyKind;
+  parameters: ActionParameterSpec[];
+}
+
+export interface ServiceSpec {
+  id: string;
+  name: string;
+  icon: string;
+  category: ServiceCategory;
+  package: string;
+  description: string;
+  actions: ServiceActionSpec[];
+}
+
+export interface PipelineBlock {
+  block_id: string;
+  kind: BlockKind;
+  title?: string;
+  service_id?: string;
+  action_id?: string;
+  session_policy?: SessionPolicyKind;
+  fault_policy?: BlockFaultPolicy;
+  ai_enabled?: boolean;
+  params?: Record<string, string>;
+  goal?: string;
+  branches?: Record<string, string>;
+  branch_labels?: Record<string, string>;
+  fallback_target?: string;
+  if_found_target?: string;
+  else_target?: string;
+  atomic_action?: string;
+}
+
+export interface DeviceEntityRecord {
+  device_id: string;
+  display_name: string;
+  model: string;
+  driver_kind: string;
+  assigned_proxy: string;
+  notes: string;
+  updated_at_ms: number;
+}
+
+export interface EntityCredentialPublicDto {
+  device_id: string;
+  service_domain: string;
+  login: string;
+  masked_password: string;
+  has_password: boolean;
+  display_name: string;
+  extra_fields: Record<string, string>;
+  updated_at_ms: number;
+}
+
+export interface UpsertEntityCredentialPayload {
+  device_id: string;
+  service_domain: string;
+  login: string;
+  password?: string;
+  display_name?: string;
+  extra_fields?: Record<string, string>;
+}
+
+export interface CredentialPromptRequest {
+  device_id: string;
+  service_domain: string;
+  login_url: string;
+  block_id: string;
+  step_id: string;
+  missing_fields: string[];
+  existing_login: string;
+  prompt_ru: string;
+}
+
+export interface ProvideRunCredentialsPayload {
+  login: string;
+  password?: string;
+  display_name?: string;
+  extra_fields?: Record<string, string>;
+}
+
+export interface ConfigOverrideRecord {
+  override_id: string;
+  timestamp_ms: number;
+  step_id: string;
+  block_id: string;
+  service_domain: string;
+  step_suffix: string;
+  previous_config: Record<string, unknown>;
+  new_config: Record<string, unknown>;
+  reason: string;
+  status: "active" | "persisted" | "rolled_back";
+}
+
+export interface BlockVerificationItem {
+  block_id: string;
+  block_title: string;
+  service_domain: string;
+  status: "verified" | "warning" | "failed";
+  isolated: boolean;
+  used_ai_check: boolean;
+  summary_ru: string;
+}
+
+export interface RunVerificationReport {
+  overall_status: "verified" | "partial" | "failed";
+  summary_ru: string;
+  verified_steps_count: number;
+  overridden_steps_count: number;
+  blocks: BlockVerificationItem[];
+}
+
+export interface ScenarioPresetSpec {
+  id: string;
+  title_ru: string;
+  icon: string;
+  description_ru: string;
+  sample_prompt_ru: string;
+  blocks: PipelineBlock[];
+}
+
+export interface AiGenerateScenarioRequest {
+  prompt: string;
+  preset_id?: string | null;
+  save_to_catalog?: boolean;
+}
+
+export interface AiCoachRequest {
+  scenario_id?: string | null;
+  raw_scenario_text?: string | null;
+  run_id?: string | null;
+  device_id?: string | null;
+}
+
+export interface ScenarioCoachAdvice {
+  used_ai: boolean;
+  ai_model: string;
+  summary_ru: string;
+  tips: string[];
+  suggested_condition_patch?: Record<string, string> | null;
+  latency_ms: number | null;
+}
+
+export interface BlockCompileRequest {
+  id: string;
+  name: string;
+  description?: string;
+  blocks: PipelineBlock[];
+  save_to_catalog?: boolean;
+}
+
+export interface GraphNodeDto {
+  id: string;
+  index: number;
+  title: string;
+  action: string;
+  kind: GraphNodeKind;
+  block_id: string;
+  block_title: string;
+  service_id: string;
+  branch_only: boolean;
+  ai_connected: boolean;
+  summary_ru: string;
+}
+
+export interface GraphEdgeDto {
+  id: string;
+  from_step_id: string;
+  to_step_id: string;
+  kind: GraphEdgeKind;
+  label: string;
+  branch_key?: string | null;
+}
+
+export interface GraphBlockGroupDto {
+  block_id: string;
+  block_title: string;
+  service_id: string;
+  step_ids: string[];
+  has_branch: boolean;
+  has_ai_branch: boolean;
+}
+
+export interface ScenarioGraphDto {
+  nodes: GraphNodeDto[];
+  edges: GraphEdgeDto[];
+  blocks: GraphBlockGroupDto[];
+}
+
+export interface StepTransitionRecord {
+  timestamp_ms: number;
+  from_step_id: string;
+  to_step_id: string;
+  transition_kind: TransitionKind;
+  label: string;
+}
+
+export interface AiDecisionRecord {
+  timestamp_ms: number;
+  step_id: string;
+  decision_kind:
+    | "ai_branch"
+    | "ai_healing"
+    | "ai_override"
+    | "ai_security_hint"
+    | "ai_verification";
+  used_ai: boolean;
+  ai_model: string;
+  chosen_branch: string | null;
+  target_step_id: string | null;
+  action: string | null;
+  reason: string;
+  latency_ms: number | null;
+  fallback_used: boolean;
+}
+
+export interface ApkFileItem {
+  filename: string;
+  size_bytes: number;
+}
+
+export interface ExecutionModulesSnapshot {
+  ai_configured: boolean;
+  ai_base_url: string;
+  ai_model: string;
+  ai_protocol: "responses" | "chat_completions";
+  ai_effort: string;
+  masked_api_key: string;
+  graph_fsm_enabled: boolean;
+  ai_branching_enabled: boolean;
+  ai_healing_enabled: boolean;
+  ai_vision_enabled: boolean;
+  auto_sequential_fallback: boolean;
+  effective_ai_branching: boolean;
+  effective_ai_healing: boolean;
+  circuit_open: boolean;
+  degraded_reason: string | null;
+  consecutive_failures: number;
+  auto_fallback_count: number;
+  total_ai_calls: number;
+  last_latency_ms: number | null;
+  effective_mode_label_ru: string;
+}
+
+export interface UpdateModulesPayload {
+  preset?: ModulePresetName;
+  graph_fsm_enabled?: boolean;
+  ai_branching_enabled?: boolean;
+  ai_healing_enabled?: boolean;
+  ai_vision_enabled?: boolean;
+  auto_sequential_fallback?: boolean;
+  reset_circuit?: boolean;
+}
 
 export interface ScreenInfo {
   width: number;
@@ -37,11 +368,22 @@ export interface ScenarioSummary {
   description: string;
   variables: Record<string, string>;
   step_count: number;
+  block_count?: number;
 }
 
 export interface ScenarioDetail extends ScenarioSummary {
   raw_text: string;
   steps: Record<string, unknown>[];
+  blocks?: PipelineBlock[] | null;
+  graph?: ScenarioGraphDto;
+}
+
+export interface AiGenerateScenarioResponse {
+  used_ai: boolean;
+  ai_model: string;
+  summary_ru: string;
+  latency_ms: number | null;
+  detail: ScenarioDetail;
 }
 
 export type RunStatus =
@@ -65,14 +407,53 @@ export interface RunState {
   scenario_id: string;
   scenario_name: string;
   status: RunStatus;
+  active_tier?: ControlTierKind;
+  pause_reason?: PauseReasonKind | null;
+  security_hint_ru?: string | null;
+  credential_request?: CredentialPromptRequest | null;
   current_step_index: number;
   total_steps: number;
   current_step_id: string | null;
   started_at_ms: number;
   finished_at_ms: number | null;
   error_message: string | null;
+  pause_on_error?: boolean;
+  operator_message?: string | null;
+  active_incident_id?: string | null;
   variables: Record<string, string>;
   logs: RunLogEntry[];
+  transitions?: StepTransitionRecord[];
+  ai_decisions?: AiDecisionRecord[];
+  config_overrides?: ConfigOverrideRecord[];
+  verification_report?: RunVerificationReport | null;
+}
+
+export interface ScenarioIncidentDto {
+  incident_id: string;
+  created_at_ms: number;
+  resolved_at_ms: number | null;
+  run_id: string;
+  device_id: string;
+  scenario_id: string;
+  scenario_name: string;
+  step_index: number;
+  total_steps: number;
+  step_id: string;
+  step_action: string;
+  error_type: string;
+  error_message: string;
+  screen_package: string;
+  screen_activity: string;
+  service_domain?: string;
+  current_url_bar?: string;
+  domain_hijack_reason?: string;
+  visible_elements_sample: string[];
+  requires_human_security_gate: boolean;
+  security_gate_hint_ru?: string;
+  status: "pending" | "resolved";
+  decision: IncidentDecisionAction | null;
+  resolved_by: "human_operator" | "ai_advisor" | null;
+  resolution_note: string;
 }
 
 export interface UiBounds {
@@ -91,6 +472,7 @@ export interface UiNodeDto {
   clickable: boolean;
   editable: boolean;
   focused: boolean;
+  checked?: boolean;
   bounds: UiBounds;
 }
 
@@ -116,6 +498,7 @@ export interface InspectedTarget {
   resourceId: string;
   text: string;
   bounds: UiBounds;
+  editable?: boolean;
 }
 
 export interface TouchPoint {
@@ -185,9 +568,6 @@ export function decodePfvfFrame(buffer: ArrayBuffer): DecodedPfvfFrame {
   };
 }
 
-/**
- * Scan Annex-B H.264 NAL units (`00 00 01` or `00 00 00 01`) to detect IDR (5) or SPS (7) keyframes.
- */
 export function isAnnexBKeyframe(payload: Uint8Array): boolean {
   const len = payload.length;
   for (let i = 0; i + 3 < len; i += 1) {
@@ -214,6 +594,12 @@ export function isAnnexBKeyframe(payload: Uint8Array): boolean {
   return false;
 }
 
+function extractShortResourceId(resourceId: string): string {
+  return resourceId.includes(":id/")
+    ? resourceId.split(":id/")[1] ?? resourceId
+    : resourceId;
+}
+
 function escapeYamlDoubleQuoted(input: string): string {
   return input.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
@@ -222,13 +608,12 @@ export function buildYamlStepFromInspectedTarget(
   target: InspectedTarget,
   stepNumber: number
 ): string {
-  const shortId = target.resourceId.includes(":id/")
-    ? target.resourceId.split(":id/")[1] ?? target.resourceId
-    : target.resourceId;
-  const stepSlug = (shortId || target.text || "screen_target")
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "") || "tap_target";
+  const shortId = extractShortResourceId(target.resourceId);
+  const stepSlug =
+    (shortId || target.text || "screen_target")
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "tap_target";
 
   const lines: string[] = [
     `  - id: "step_${stepNumber}_${stepSlug}"`,
@@ -248,4 +633,71 @@ export function buildYamlStepFromInspectedTarget(
   }
 
   return lines.join("\n");
+}
+
+export function buildCanvasBlockFromInspectedTarget(
+  target: InspectedTarget,
+  blockNumber: number,
+  mode: InspectedCanvasBlockMode
+): PipelineBlock {
+  const shortId = extractShortResourceId(target.resourceId).trim();
+  const textVal = (target.text || target.label || "Элемент").trim();
+  const suffix = Date.now().toString().slice(-3);
+
+  if (mode === "condition") {
+    const condType: ConditionKind =
+      target.source === "ui_tree" && shortId
+        ? "resource_id_exists"
+        : target.source === "ocr"
+          ? "ocr_text_contains"
+          : "text_contains";
+    const condValue =
+      target.source === "ui_tree" && shortId ? shortId : textVal;
+    return {
+      block_id: `b${blockNumber}_inspected_cond_${suffix}`,
+      kind: "condition_branch",
+      title: `🟠 Условие: ${target.label.slice(0, 28)}`,
+      params: {
+        condition_type: condType,
+        condition_value: condValue,
+        text_contains: condValue,
+      },
+      if_found_target: "__next__",
+      else_target: "__complete__",
+      ai_enabled: false,
+    };
+  }
+
+  const selectorParams: Record<string, string> = {};
+  if (target.source === "ui_tree" && shortId) {
+    selectorParams.resource_id = shortId;
+    if (target.text) {
+      selectorParams.target_text = target.text;
+    }
+  } else if (target.source === "ocr") {
+    selectorParams.ocr_contains = textVal;
+  } else {
+    selectorParams.target_text = textVal;
+  }
+
+  if (mode === "type") {
+    return {
+      block_id: `b${blockNumber}_inspected_type_${suffix}`,
+      kind: "atomic_step",
+      atomic_action: "human_type",
+      title: `⌨️ Ввод: ${target.label.slice(0, 26)}`,
+      params: {
+        ...selectorParams,
+        text: "PhoneFarm",
+      },
+    };
+  }
+
+  return {
+    block_id: `b${blockNumber}_inspected_tap_${suffix}`,
+    kind: "atomic_step",
+    atomic_action: "human_tap",
+    title: `👆 Тап: ${target.label.slice(0, 28)}`,
+    params: selectorParams,
+  };
 }
