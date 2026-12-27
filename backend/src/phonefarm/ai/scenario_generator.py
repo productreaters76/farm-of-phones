@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import random
 import re
 import time
@@ -11,8 +10,10 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from phonefarm.ai.client import AiGatewayError, AiStructuredClient, HttpAiGatewayClient
+from phonefarm.ai.knowledge_base import PhoneFarmKnowledgeBase
 from phonefarm.ai.modules import RuntimeModuleController
 from phonefarm.config import CoreSettings
+from phonefarm.domain.entity_vault import EntityVaultDB
 from phonefarm.domain.scenario import BlockFaultPolicy
 from phonefarm.domain.service_blocks import (
     BlockCompileRequest,
@@ -321,10 +322,21 @@ class AiScenarioGenerator:
         registry: ServiceRegistry,
         module_controller: RuntimeModuleController,
         client: AiStructuredClient | None = None,
+        knowledge_base: PhoneFarmKnowledgeBase | None = None,
+        entity_vault: EntityVaultDB | None = None,
     ) -> None:
         self._registry = registry
         self._modules = module_controller
         self._client = client
+        self._entity_vault = entity_vault
+        self._kb = knowledge_base or PhoneFarmKnowledgeBase(
+            registry=registry,
+            entity_vault=entity_vault,
+        )
+
+    @property
+    def knowledge_base(self) -> PhoneFarmKnowledgeBase:
+        return self._kb
 
     @classmethod
     def from_settings(
@@ -334,6 +346,8 @@ class AiScenarioGenerator:
         registry: ServiceRegistry,
         module_controller: RuntimeModuleController,
         client: AiStructuredClient | None = None,
+        knowledge_base: PhoneFarmKnowledgeBase | None = None,
+        entity_vault: EntityVaultDB | None = None,
     ) -> AiScenarioGenerator:
         active_client: AiStructuredClient | None = client
         if active_client is None and module_controller.ai_configured:
@@ -342,6 +356,8 @@ class AiScenarioGenerator:
             registry=registry,
             module_controller=module_controller,
             client=active_client,
+            knowledge_base=knowledge_base,
+            entity_vault=entity_vault,
         )
 
     def list_presets(self) -> list[ScenarioPresetSpec]:
@@ -513,6 +529,25 @@ class AiScenarioGenerator:
             )
 
         lower = prompt.lower()
+        if any(
+            kw in lower
+            for kw in (
+                "tiktok",
+                "тикток",
+                "рилс",
+                "стать",
+                "профил",
+                "по страниц",
+                "коммент",
+                "реакц",
+            )
+        ):
+            k_name, k_sum, k_blocks, _ = self._kb.synthesize_blocks_from_knowledge(
+                user_prompt=prompt,
+                mode="create",
+            )
+            return (k_name, k_sum, k_blocks)
+
         blocks: list[PipelineBlock] = []
 
         if "адаптив" in lower or ("ya.ru" in lower and "proton" in lower):
@@ -608,47 +643,27 @@ class AiScenarioGenerator:
                 compiled=compiled,
             )
 
-        system_prompt = (
-            "You are PhoneFarm Make.com-Style Scenario Architect. Build a mobile automation "
-            "pipeline strictly from `available_services` and control block kinds "
-            "(`service_action`, `ai_branch`, `condition_branch`, `operator_pause`). "
-            "If the user asks for multiple searches or actions, emit separate blocks with "
-            "each block's own `params` dictionary. For any CAPTCHA or 2FA check, strictly "
-            "use `operator_pause` or `google_recaptcha_demo`/`captcha_form_hitl` so a human "
-            "completes it manually. Respond ONLY with a JSON object:\n"
-            "{\n"
-            '  "name": "<short Russian scenario title>",\n'
-            '  "description": "<1-sentence Russian description>",\n'
-            '  "summary_ru": "<friendly Russian summary of assembled modules & params>",\n'
-            '  "blocks": [\n'
-            "    {\n"
-            '      "kind": "service_action",\n'
-            '      "service_id": "<exact service_id>",\n'
-            '      "action_id": "<exact action_id>",\n'
-            '      "ai_enabled": true,\n'
-            '      "session_policy": "relogin",\n'
-            '      "params": {"<param_key>": "<value from user prompt>"}\n'
-            "    }\n"
-            "  ]\n"
-            "}"
-        )
-        user_payload: dict[str, Any] = {
-            "user_prompt": clean_prompt,
-            "available_services": self._build_service_catalog_schema(),
-        }
-        if preset is not None:
-            user_payload["base_preset"] = {
+        preset_payload = (
+            {
                 "id": preset.id,
                 "title_ru": preset.title_ru,
                 "blocks": [b.model_dump() for b in preset.blocks],
             }
+            if preset is not None
+            else None
+        )
+        system_prompt, user_prompt_json = self._kb.build_scenario_architect_prompts(
+            user_prompt=clean_prompt,
+            mode="create",
+            base_preset_payload=preset_payload,
+        )
 
         t0 = time.monotonic()
         assert self._client is not None
         try:
             raw_resp = await self._client.complete_json(
                 system_prompt=system_prompt,
-                user_prompt=json.dumps(user_payload, ensure_ascii=False),
+                user_prompt=user_prompt_json,
             )
             latency_ms = int((time.monotonic() - t0) * 1000)
         except AiGatewayError as exc:

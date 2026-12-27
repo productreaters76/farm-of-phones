@@ -161,8 +161,9 @@
 - **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (LoopGateStep FSM x100 + ConfigurableActionSpec ВКЛ/ВЫКЛ, 2026-12-27)`
 - **Спецификация и план:** [spec.md](./tracks/track_14_configurable_action_object_and_loops_20261227/spec.md) | [plan.md](./tracks/track_14_configurable_action_object_and_loops_20261227/plan.md)
 
-### [ ] Трек 15 (`Задача 4/5`): `track_15_system_knowledge_base_for_llm_scenario_prompts_20261227` — Полная структурированная База Знаний о системе PhoneFarm для эталонного построения промптов LLM (`PhoneFarmKnowledgeBase`)
-- **Статус:** `ОЖИДАЕТ ЗАВЕРШЕНИЯ ТРЕКА 14`
+### [x] Трек 15 (`Задача 4/5`): `track_15_system_knowledge_base_for_llm_scenario_prompts_20261227` — Полная структурированная База Знаний о системе PhoneFarm для эталонного построения промптов LLM (`PhoneFarmKnowledgeBase`)
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (PhoneFarmKnowledgeBase v2.0 + артефакт 25 + PostgreSQL-контекст без утечки секретов, 2026-12-27)`
+- **Спецификация, план и документ:** [spec.md](./tracks/track_15_system_knowledge_base_for_llm_scenario_prompts_20261227/spec.md) | [plan.md](./tracks/track_15_system_knowledge_base_for_llm_scenario_prompts_20261227/plan.md) | [25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md](../artifacts/25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md)
 
 ### [ ] Трек 16 (`Задача 5/5`): `track_16_interactive_chat_scenario_architect_on_the_fly_20261227` — Интерактивный Чат-модуль создания, доработки и пересоздания сценариев налету (`ChatScenarioArchitect` + PostgreSQL история чатов + UI в Make Studio)
 - **Статус:** `ОЖИДАЕТ ЗАВЕРШЕНИЯ ТРЕКА 15`

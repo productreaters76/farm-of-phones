@@ -30,6 +30,7 @@ from phonefarm.ai.advisor import (
 )
 from phonefarm.ai.client import AiStructuredClient
 from phonefarm.ai.experience import ExperienceSummary, LlmExperienceStore
+from phonefarm.ai.knowledge_base import PhoneFarmKnowledgeBase, SystemKnowledgeSnapshot
 from phonefarm.ai.modules import (
     ExecutionModulesSnapshot,
     ModulePresetName,
@@ -467,11 +468,19 @@ def create_app(
         services_dir=services_dir,
         blocks_dir=blocks_dir,
     )
+    knowledge_base = PhoneFarmKnowledgeBase(
+        registry=service_registry,
+        entity_vault=active_entity_vault,
+        experience_store=active_experience_store,
+        apps_dir=active_apps_dir,
+    )
     scenario_generator = AiScenarioGenerator.from_settings(
         settings=active_settings,
         registry=service_registry,
         module_controller=active_module_controller,
         client=ai_generator_client,
+        knowledge_base=knowledge_base,
+        entity_vault=active_entity_vault,
     )
 
     app = FastAPI(
@@ -538,6 +547,7 @@ def create_app(
     app.state.coach_supervisor = coach_supervisor
     app.state.catalog = catalog
     app.state.service_registry = service_registry
+    app.state.knowledge_base = knowledge_base
     app.state.scenario_generator = scenario_generator
     app.state.ocr_engine = active_ocr
     app.state.apps_dir = active_apps_dir
@@ -833,6 +843,10 @@ def create_app(
     @app.get("/api/ai/experience")
     async def get_ai_self_learning_experience() -> ExperienceSummary:
         return active_experience_store.summary()
+
+    @app.get("/api/ai/knowledge-base")
+    async def get_system_knowledge_base(device_id: str = "*") -> SystemKnowledgeSnapshot:
+        return knowledge_base.snapshot(device_id=device_id)
 
     @app.post("/api/ai/modules")
     async def update_ai_modules(req: UpdateModulesRequest) -> ExecutionModulesSnapshot:
