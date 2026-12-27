@@ -1,5 +1,8 @@
-# Секреты, доступы и переменные окружения (никогда не коммитить в публичный Git)
+# Секреты, доступы, локальная БД сущностей и переменные окружения (никогда не коммитить в публичный Git)
 artifacts/00_ACCESS_AND_CREDENTIALS.md
+data/*.db
+data/*.db-wal
+data/*.db-shm
 .env
 .env.*
 !.env.example
@@ -9,7 +12,7 @@ artifacts/00_ACCESS_AND_CREDENTIALS.md
 *.mobileprovision
 keybox*.xml
 
-# Системные и временные файлы
+# Системные, временные и загружаемые бинарные APK-файлы
 .DS_Store
 __pycache__/
 *.pyc
@@ -25,4 +28,8 @@ venv/
 dist/
 build/
 tmp/
+tools/
 logs/
+apps/*.apk
+apps/*.apks
+apps/*.xapk
