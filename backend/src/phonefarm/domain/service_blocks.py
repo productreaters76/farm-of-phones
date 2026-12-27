@@ -11,6 +11,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from phonefarm.domain.cms_onboarding_blocks import build_universal_cms_register_steps
 from phonefarm.domain.entity_vault import (
     DomainProfileSpec,
     EntityVaultDB,
@@ -778,6 +779,21 @@ def _build_service_action_steps(
         )
     if svc.id == "adaptive_web_register" and act.id == "adaptive_register":
         return build_adaptive_web_register_steps(
+            block_id=block.block_id,
+            block_title=block.title,
+            service_id=svc.id,
+            service_icon=svc.icon,
+            session_policy=block.session_policy,
+            fault_policy=block.fault_policy,
+            ai_enabled=block.ai_enabled,
+            params=block.params,
+            variables=variables,
+            allocate_var=_allocate_var,
+            apply_domain_overrides=_apply_domain_overrides_to_steps,
+            entity_vault=entity_vault,
+        )
+    if svc.id == "universal_cms_register" and act.id == "cms_register":
+        return build_universal_cms_register_steps(
             block_id=block.block_id,
             block_title=block.title,
             service_id=svc.id,

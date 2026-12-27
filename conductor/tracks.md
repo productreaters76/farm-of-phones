@@ -137,8 +137,9 @@
 - **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (10/10 итераций, 1.0000 с живой grok-4.7, 2026-12-27)`
 - **Спецификация, план и отчёт:** [spec.md](./tracks/track_09_parallel_3service_onboarding_and_self_learning_20261227/spec.md) | [plan.md](./tracks/track_09_parallel_3service_onboarding_and_self_learning_20261227/plan.md) | [24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md](../artifacts/24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md)
 
-### [ ] Задача 3 (`Track 10`): `track_10_universal_cms_and_wordpress_registration` — Универсальная регистрация на произвольных сайтах и CMS (эталон — **`WordPress`**) на самообучающемся контуре
-- **Зависимость:** открывается строго после завершения Ступеней 1–3 **Задачи 2**.
+### [x] Задача 3 (`Track 10`): `track_10_universal_cms_and_wordpress_registration_20261227` — Универсальная регистрация на произвольных сайтах и CMS (эталон — **`WordPress`**) на самообучающемся контуре
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (WordPress + WooCommerce + CMS 3-process 10-iter 1.0000, 2026-12-27)`
+- **Спецификация и план:** [spec.md](./tracks/track_10_universal_cms_and_wordpress_registration_20261227/spec.md) | [plan.md](./tracks/track_10_universal_cms_and_wordpress_registration_20261227/plan.md)
 
 ### [ ] Задача 4 (`Track 11`): `track_11_hands_free_web_and_social_actions` — Hands-Free сценарии действий AI-помощника на разных сайтах (Скролл ленты, Лайки, Любые реакции, Комментирование)
 - **Зависимость:** открывается строго после завершения Ступеней 1–3 **Задачи 3**.

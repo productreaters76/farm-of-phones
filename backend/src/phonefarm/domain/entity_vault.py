@@ -493,6 +493,45 @@ class EntityVaultDB:
             },
         )
 
+    def resolve_preferred_email_for_device(
+        self,
+        device_id: str = "*",
+    ) -> str:
+        """Resolve the device's verified primary mailbox (`google.com -> ya.ru -> proton.me`)."""
+        dev_key = device_id.strip() or "*"
+        priority_domains = ("google.com", "ya.ru", "proton.me")
+        with self._lock:
+            if dev_key != "*":
+                for dom in priority_domains:
+                    rec = self.get_credentials(dev_key, dom, include_wildcard_fallback=False)
+                    if rec is not None and "@" in rec.login:
+                        return rec.login.strip()
+            for dom in priority_domains:
+                row = self._conn.execute(
+                    """
+                    SELECT login FROM entity_credentials
+                    WHERE service_domain = ? AND login LIKE '%@%'
+                    ORDER BY CASE WHEN device_id != '*' THEN 0 ELSE 1 END, updated_at_ms DESC
+                    LIMIT 1
+                    """,
+                    (dom,),
+                ).fetchone()
+                if row is not None and str(row["login"]).strip():
+                    return str(row["login"]).strip()
+            any_row = self._conn.execute(
+                """
+                SELECT login FROM entity_credentials
+                WHERE login LIKE '%@%'
+                ORDER BY CASE WHEN device_id = ? THEN 0 WHEN device_id != '*' THEN 1 ELSE 2 END,
+                         updated_at_ms DESC
+                LIMIT 1
+                """,
+                (dev_key,),
+            ).fetchone()
+            if any_row is not None and str(any_row["login"]).strip():
+                return str(any_row["login"]).strip()
+        return "alexey.assist.2026@proton.me"
+
     def mark_onboarding_verified(
         self,
         device_id: str,

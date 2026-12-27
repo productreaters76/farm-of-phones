@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.5",
+  "id": "universal_cms_register",
+  "kind": "service_action",
+  "name": "Универсальная регистрация на сайте / WordPress",
+  "icon": "🌐",
+  "category": "web",
+  "package": "com.android.chrome",
+  "description": "Ассистивная регистрация на произвольных сайтах и CMS (WordPress /wp-login.php?action=register, WooCommerce, форумы и порталы) с автоподстановкой почты из EntityVaultDB, памятью селекторов и передачей антибот-проверок человеку.",
+  "default_fault_policy": "stop_on_error",
+  "actions": [
+    {
+      "id": "cms_register",
+      "intent": "register",
+      "name": "Регистрация на сайте / CMS (WordPress и др.)",
+      "description": "Находит форму регистрации сайта, подставляет логин и верифицированный Email смартфона из EntityVaultDB, отмечает чекбокс согласия и фиксирует успешное создание аккаунта либо отправку письма активации.",
+      "supports_ai_branch": true,
+      "supports_session_policy": true,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {
+          "key": "site_url",
+          "label_ru": "URL сайта или страницы регистрации (WordPress / CMS)",
+          "default_value": "https://wordpress.com/start/account",
+          "placeholder": "https://example-blog.org/wp-login.php?action=register"
+        },
+        {
+          "key": "cms_hint",
+          "label_ru": "Тип движка сайта (auto / wordpress / woocommerce / generic_cms)",
+          "default_value": "auto",
+          "placeholder": "wordpress"
+        },
+        {
+          "key": "username",
+          "label_ru": "Логин пользователя на сайте",
+          "default_value": "alexey_assist_2026",
+          "placeholder": "alexey_assist"
+        },
+        {
+          "key": "email",
+          "label_ru": "Email для регистрации (auto — взять из Google/Яндекс/Proton в БД)",
+          "default_value": "auto",
+          "placeholder": "auto"
+        },
+        {
+          "key": "password",
+          "label_ru": "Пароль сайта (если форма требует пароль сразу)",
+          "default_value": "",
+          "secret": true,
+          "placeholder": "Опционально (для WooCommerce / порталов)"
+        }
+      ],
+      "verification": {
+        "kind": "deterministic_and_ai",
+        "goal_ru": "Подтвердить создание аккаунта или отправку письма активации на целевом сайте CMS / WordPress"
+      }
+    }
+  ]
+}

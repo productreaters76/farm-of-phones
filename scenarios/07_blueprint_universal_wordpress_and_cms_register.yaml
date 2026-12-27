@@ -1,0 +1,593 @@
+schema_version: '1.4'
+id: blueprint_universal_wordpress_and_cms_register
+name: '7. Сборка: Универсальная регистрация на сайтах и WordPress (авто-Email из БД)'
+description: Ассистивная регистрация на сайтах WordPress (/wp-login.php?action=register),
+  WooCommerce и внешних порталах с автоматической подстановкой верифицированного Email
+  смартфона (Google / Яндекс ID / Proton) из EntityVaultDB.
+variables:
+  wp_blog_reg__site_url: https://wordpress.org/support/register.php
+  wp_blog_reg__username: alexey_assist_2026
+  wp_blog_reg__email: phonefarm.verified.20261220@mailinator.com
+  wp_blog_reg__password: Pf!9DhPfojxLHFNAAa
+  woo_portal_reg__site_url: https://automationexercise.com/login
+  woo_portal_reg__username: alexey_assist_2026
+  woo_portal_reg__email: phonefarm.verified.20261220@mailinator.com
+  woo_portal_reg__password: Pf!9EK3fTu831kgNAa
+human_profile:
+  reading_pause_ms:
+  - 260
+  - 540
+  typing_wpm_range:
+  - 64
+  - 86
+  tap_gaussian_sigma: 0.16
+  swipe_curvature:
+  - 0.06
+  - 0.14
+blocks:
+- block_id: wp_blog_reg
+  kind: service_action
+  title: ''
+  service_id: universal_cms_register
+  action_id: cms_register
+  session_policy: skip_if_active
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    site_url: https://wordpress.org/support/register.php
+    cms_hint: wordpress
+    username: alexey_assist_2026
+    email: auto
+    password: ''
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+- block_id: woo_portal_reg
+  kind: service_action
+  title: ''
+  service_id: universal_cms_register
+  action_id: cms_register
+  session_policy: skip_if_active
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    site_url: https://automationexercise.com/login
+    cms_hint: generic_cms
+    username: alexey_assist_2026
+    email: auto
+    password: ''
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+steps:
+- title: Открыть страницу сайта wordpress.org
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__open_cms_site
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{wp_blog_reg__site_url}}'
+- title: Развилка экрана CMS (wordpress.org)
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__branch_cms_entry
+  action: branch_on_element
+  timeout_ms: 2200
+  cases:
+  - label: Сессия на сайте уже активна -> Пропустить регистрацию
+    selector:
+      any_of:
+      - resource_id: wp-admin-bar-my-account
+      - text_contains: Howdy,
+      - text_contains: Log out
+      - text_contains: Logout
+      - text_contains: Выйти
+      - text_contains: Мой аккаунт
+      - text_contains: Консоль
+    goto: wp_blog_reg__verify_cms_registered
+  - label: Форма регистрации CMS уже открыта
+    selector:
+      any_of: &id002
+      - resource_id: user_login
+      - resource_id: reg_username
+      - resource_id: signup_username
+      - resource_id: username
+      - class_name: android.widget.EditText
+        content_desc: Username
+      - class_name: android.widget.EditText
+        content_desc: Имя пользователя
+    goto: wp_blog_reg__type_cms_username
+  - label: Перейти по ссылке «Регистрация / Register»
+    selector:
+      any_of: &id001
+      - text: Register
+      - text: Регистрация
+      - text_contains: Зарегистрироваться
+      - text_contains: Sign up
+      - text_contains: Создать аккаунт
+    goto: wp_blog_reg__tap_cms_entry_register
+  default_goto: wp_blog_reg__tap_cms_entry_register
+  default_label: Переход к кнопке регистрации сайта
+- title: Открыть форму регистрации (wordpress.org)
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__tap_cms_entry_register
+  action: human_tap
+  branch_only: true
+  next_step_id: wp_blog_reg__wait_cms_username
+  timeout_ms: 6000
+  selector:
+    any_of: *id001
+- title: Дождаться поля логина CMS (wordpress.org)
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__wait_cms_username
+  action: wait_for_element
+  timeout_ms: 12000
+  selector:
+    any_of: *id002
+- title: Ввести логин пользователя по Gboard
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__type_cms_username
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id002
+  text: '{{wp_blog_reg__username}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 90
+- title: Ввести верифицированный Email из БД сущностей
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__type_cms_email
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of:
+    - resource_id: user_email
+    - resource_id: reg_email
+    - resource_id: signup_email
+    - resource_id: email
+    - class_name: android.widget.EditText
+      content_desc: Email
+    - class_name: android.widget.EditText
+      content_desc: E-mail
+    - class_name: android.widget.EditText
+      content_desc: Email address
+  text: '{{wp_blog_reg__email}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 90
+- title: Скрыть клавиатуру Gboard
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__hide_kbd_cms
+  action: press_key
+  key: back
+- title: Отметить согласие с правилами / политикой (если есть)
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__tap_cms_consent
+  action: human_tap
+  optional: true
+  timeout_ms: 700
+  selector:
+    any_of:
+    - resource_id: privacy_policy_checkbox
+    - resource_id: terms
+    - resource_id: gdpr_consent
+    - class_name: android.widget.CheckBox
+      text_contains: согласен
+    - class_name: android.widget.CheckBox
+      text_contains: политик
+    - class_name: android.widget.CheckBox
+      text_contains: I agree
+    - class_name: android.widget.CheckBox
+      text_contains: privacy
+- title: Прокрутить к кнопке отправки регистрации CMS
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__scroll_to_cms_submit
+  action: scroll_to_element
+  optional: true
+  direction: up
+  max_swipes: 2
+  distance_ratio: 0.34
+  selector:
+    any_of: &id003
+    - resource_id: wp-submit
+    - class_name: android.widget.Button
+      text: Register
+    - class_name: android.widget.Button
+      text: Регистрация
+    - class_name: android.widget.Button
+      text_contains: Зарегистрироваться
+    - class_name: android.widget.Button
+      text_contains: Create account
+    - class_name: android.widget.Button
+      text_contains: Sign up
+- title: Отправить форму регистрации (wordpress.org)
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__tap_cms_submit
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of: *id003
+- title: Развилка результата регистрации (wordpress.org)
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__branch_cms_post_submit
+  action: branch_on_element
+  timeout_ms: 2000
+  cases:
+  - label: Аккаунт создан или письмо отправлено -> Завершить
+    selector:
+      any_of: &id004
+      - text_contains: Registration complete
+      - text_contains: Please check your email
+      - text_contains: Подтверждение регистрации
+      - text_contains: Проверьте почту
+      - text_contains: Account created
+      - resource_id: wp-admin-bar-my-account
+      - text_contains: Howdy,
+      - text_contains: Log out
+      - text_contains: Logout
+      - text_contains: Выйти
+      - text_contains: Мой аккаунт
+      - text_contains: Консоль
+    goto: wp_blog_reg__verify_cms_registered
+  - label: Антибот / CAPTCHA -> Пауза для человека (HITL)
+    selector:
+      any_of: &id008
+      - text_contains: Verify you are human
+      - resource_id: turnstile-widget
+      - resource_id: recaptcha-anchor
+      - resource_id: hcaptcha
+      - text_contains: Подтвердите, что вы человек
+    goto: wp_blog_reg__pause_cms_human_gate
+  default_goto: wp_blog_reg__pause_cms_human_gate
+  default_label: Проверка человеком (HITL)
+- title: '👤 Пауза оператора: Ручная проверка на wordpress.org'
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  id: wp_blog_reg__pause_cms_human_gate
+  action: pause_for_operator
+  branch_only: true
+  next_step_id: wp_blog_reg__verify_cms_registered
+  message: Сайт wordpress.org показал защитную проверку для человека. Пройдите проверку
+    вручную в окне смартфона и нажмите «▶ Продолжить».
+- title: Подтвердить регистрацию на сайте (wordpress.org)
+  block_id: wp_blog_reg
+  block_title: 🌐 Регистрация CMS (wordpress.org)
+  service_id: universal_cms_register
+  service_domain: wordpress.org
+  fault_policy: isolate_and_continue
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Подтвердить регистрацию или отправку письма активации на сайте wordpress.org
+  id: wp_blog_reg__verify_cms_registered
+  action: assert_element
+  timeout_ms: 15000
+  next_step_id: woo_portal_reg__open_cms_site
+  selector:
+    any_of: *id004
+- title: Открыть страницу сайта automationexercise.com
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__open_cms_site
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{woo_portal_reg__site_url}}'
+- title: Развилка экрана CMS (automationexercise.com)
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__branch_cms_entry
+  action: branch_on_element
+  timeout_ms: 2200
+  cases:
+  - label: Сессия на сайте уже активна -> Пропустить регистрацию
+    selector:
+      any_of:
+      - resource_id: wp-admin-bar-my-account
+      - text_contains: Howdy,
+      - text_contains: Log out
+      - text_contains: Logout
+      - text_contains: Выйти
+      - text_contains: Мой аккаунт
+      - text_contains: Консоль
+    goto: woo_portal_reg__verify_cms_registered
+  - label: Форма регистрации CMS уже открыта
+    selector:
+      any_of: &id006
+      - resource_id: user_login
+      - resource_id: reg_username
+      - resource_id: signup_username
+      - resource_id: username
+      - class_name: android.widget.EditText
+        content_desc: Username
+      - class_name: android.widget.EditText
+        content_desc: Имя пользователя
+    goto: woo_portal_reg__type_cms_username
+  - label: Перейти по ссылке «Регистрация / Register»
+    selector:
+      any_of: &id005
+      - text: Register
+      - text: Регистрация
+      - text_contains: Зарегистрироваться
+      - text_contains: Sign up
+      - text_contains: Создать аккаунт
+    goto: woo_portal_reg__tap_cms_entry_register
+  default_goto: woo_portal_reg__tap_cms_entry_register
+  default_label: Переход к кнопке регистрации сайта
+- title: Открыть форму регистрации (automationexercise.com)
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__tap_cms_entry_register
+  action: human_tap
+  branch_only: true
+  next_step_id: woo_portal_reg__wait_cms_username
+  timeout_ms: 6000
+  selector:
+    any_of: *id005
+- title: Дождаться поля логина CMS (automationexercise.com)
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__wait_cms_username
+  action: wait_for_element
+  timeout_ms: 12000
+  selector:
+    any_of: *id006
+- title: Ввести логин пользователя по Gboard
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__type_cms_username
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of: *id006
+  text: '{{woo_portal_reg__username}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 90
+- title: Ввести верифицированный Email из БД сущностей
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__type_cms_email
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of:
+    - resource_id: user_email
+    - resource_id: reg_email
+    - resource_id: signup_email
+    - resource_id: email
+    - class_name: android.widget.EditText
+      content_desc: Email
+    - class_name: android.widget.EditText
+      content_desc: E-mail
+    - class_name: android.widget.EditText
+      content_desc: Email address
+  text: '{{woo_portal_reg__email}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 90
+- title: Ввести пароль сайта (если поле присутствует на форме)
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__type_cms_password
+  action: human_type
+  optional: true
+  timeout_ms: 900
+  selector:
+    any_of:
+    - resource_id: reg_password
+    - resource_id: user_pass
+    - resource_id: signup_password
+    - resource_id: password
+    - class_name: android.widget.EditText
+      content_desc: Password
+    - class_name: android.widget.EditText
+      content_desc: Пароль
+  text: '{{woo_portal_reg__password}}'
+  post_check:
+    require_editable: true
+    verify_text_applied: true
+    settle_ms: 90
+- title: Скрыть клавиатуру Gboard
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__hide_kbd_cms
+  action: press_key
+  key: back
+- title: Отметить согласие с правилами / политикой (если есть)
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__tap_cms_consent
+  action: human_tap
+  optional: true
+  timeout_ms: 700
+  selector:
+    any_of:
+    - resource_id: privacy_policy_checkbox
+    - resource_id: terms
+    - resource_id: gdpr_consent
+    - class_name: android.widget.CheckBox
+      text_contains: согласен
+    - class_name: android.widget.CheckBox
+      text_contains: политик
+    - class_name: android.widget.CheckBox
+      text_contains: I agree
+    - class_name: android.widget.CheckBox
+      text_contains: privacy
+- title: Прокрутить к кнопке отправки регистрации CMS
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__scroll_to_cms_submit
+  action: scroll_to_element
+  optional: true
+  direction: up
+  max_swipes: 2
+  distance_ratio: 0.34
+  selector:
+    any_of: &id007
+    - resource_id: wp-submit
+    - class_name: android.widget.Button
+      text: Register
+    - class_name: android.widget.Button
+      text: Регистрация
+    - class_name: android.widget.Button
+      text_contains: Зарегистрироваться
+    - class_name: android.widget.Button
+      text_contains: Create account
+    - class_name: android.widget.Button
+      text_contains: Sign up
+- title: Отправить форму регистрации (automationexercise.com)
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__tap_cms_submit
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of: *id007
+- title: Развилка результата регистрации (automationexercise.com)
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__branch_cms_post_submit
+  action: branch_on_element
+  timeout_ms: 2000
+  cases:
+  - label: Аккаунт создан или письмо отправлено -> Завершить
+    selector:
+      any_of: &id009
+      - text_contains: Registration complete
+      - text_contains: Please check your email
+      - text_contains: Подтверждение регистрации
+      - text_contains: Проверьте почту
+      - text_contains: Account created
+      - resource_id: wp-admin-bar-my-account
+      - text_contains: Howdy,
+      - text_contains: Log out
+      - text_contains: Logout
+      - text_contains: Выйти
+      - text_contains: Мой аккаунт
+      - text_contains: Консоль
+    goto: woo_portal_reg__verify_cms_registered
+  - label: Антибот / CAPTCHA -> Пауза для человека (HITL)
+    selector:
+      any_of: *id008
+    goto: woo_portal_reg__pause_cms_human_gate
+  default_goto: woo_portal_reg__pause_cms_human_gate
+  default_label: Проверка человеком (HITL)
+- title: '👤 Пауза оператора: Ручная проверка на automationexercise.com'
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: woo_portal_reg__pause_cms_human_gate
+  action: pause_for_operator
+  branch_only: true
+  next_step_id: woo_portal_reg__verify_cms_registered
+  message: Сайт automationexercise.com показал защитную проверку для человека. Пройдите
+    проверку вручную в окне смартфона и нажмите «▶ Продолжить».
+- title: Подтвердить регистрацию на сайте (automationexercise.com)
+  block_id: woo_portal_reg
+  block_title: 🌐 Регистрация CMS (automationexercise.com)
+  service_id: universal_cms_register
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Подтвердить регистрацию или отправку письма активации на сайте automationexercise.com
+  id: woo_portal_reg__verify_cms_registered
+  action: assert_element
+  timeout_ms: 15000
+  selector:
+    any_of: *id009
