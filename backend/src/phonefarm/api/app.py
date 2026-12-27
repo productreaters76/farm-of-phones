@@ -1,5 +1,6 @@
 """FastAPI application providing REST endpoints, `/ws/device` (PFDP/1.0), `/ws/dashboard`,
-EntityVaultDB endpoints, Office LAN Password Auth, LLM Telemetry, and Runtime JSON Overrides.
+EntityVaultDB endpoints, Office LAN Password Auth, LLM Telemetry, Self-Learning Experience API,
+and Runtime JSON Overrides.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from phonefarm.ai.advisor import (
     build_heuristic_coach_tips,
 )
 from phonefarm.ai.client import AiStructuredClient
+from phonefarm.ai.experience import ExperienceSummary, LlmExperienceStore
 from phonefarm.ai.modules import (
     ExecutionModulesSnapshot,
     ModulePresetName,
@@ -373,6 +375,9 @@ def create_app(
     module_controller: RuntimeModuleController | None = None,
     ai_generator_client: AiStructuredClient | None = None,
     entity_vault: EntityVaultDB | None = None,
+    experience_store: LlmExperienceStore | None = None,
+    registry: DeviceRegistry | None = None,
+    run_manager: RunManager | None = None,
     quota_probe_transport: httpx.AsyncBaseTransport | None = None,
     lifespan: Any = None,
 ) -> FastAPI:
@@ -406,10 +411,25 @@ def create_app(
             active_settings,
             telemetry_store=default_telemetry,
         )
+
+    if experience_store is not None:
+        active_experience_store = experience_store
+    else:
+        env_exp_path = os.environ.get("PHONEFARM_AI_EXPERIENCE_DB_PATH", "").strip()
+        if env_exp_path:
+            active_experience_store = LlmExperienceStore(db_path=Path(env_exp_path))
+        elif os.environ.get("PYTEST_CURRENT_TEST"):
+            active_experience_store = LlmExperienceStore(db_path=None)
+        else:
+            active_experience_store = LlmExperienceStore(
+                db_path=repo_root / "data" / "phonefarm_ai_experience.db"
+            )
+
     coach_supervisor = AiSupervisorAdvisor.from_settings(
         active_settings,
         active_module_controller,
         client=ai_generator_client,
+        experience_store=active_experience_store,
     )
     active_incident_advisor: IncidentAdvisor = incident_advisor or coach_supervisor
     default_apps_dir = repo_root / "apps"
@@ -480,24 +500,30 @@ def create_app(
             )
         return await call_next(request)
 
-    registry = DeviceRegistry()
-    run_manager = RunManager(
-        registry=registry,
-        ocr_engine=active_ocr,
-        incident_store=active_incident_store,
-        incident_advisor=active_incident_advisor,
-        module_controller=active_module_controller,
-        entity_vault=active_entity_vault,
-        apps_dir=active_apps_dir,
+    active_registry = registry if registry is not None else DeviceRegistry()
+    active_run_manager = (
+        run_manager
+        if run_manager is not None
+        else RunManager(
+            registry=active_registry,
+            ocr_engine=active_ocr,
+            incident_store=active_incident_store,
+            incident_advisor=active_incident_advisor,
+            module_controller=active_module_controller,
+            entity_vault=active_entity_vault,
+            experience_store=active_experience_store,
+            apps_dir=active_apps_dir,
+        )
     )
     catalog = ScenarioCatalog(scenarios_dir=scenarios_dir)
     manual_synth = HumanMotoricsSynthesizer()
 
     app.state.settings = active_settings
     app.state.dashboard_auth = dashboard_auth
-    app.state.registry = registry
-    app.state.run_manager = run_manager
+    app.state.registry = active_registry
+    app.state.run_manager = active_run_manager
     app.state.entity_vault = active_entity_vault
+    app.state.experience_store = active_experience_store
     app.state.json_block_catalog = json_block_catalog
     app.state.incident_store = active_incident_store
     app.state.module_controller = active_module_controller
@@ -518,7 +544,7 @@ def create_app(
             "node_label": active_settings.node_label,
             "agent_auth_required": bool(active_settings.agent_token),
             "dashboard_auth_required": dashboard_auth.enabled,
-            "connected_devices": len(registry.list_devices()),
+            "connected_devices": len(active_registry.list_devices()),
             "registered_entities": len(active_entity_vault.list_device_entities()),
             "execution_mode": active_module_controller.compute_mode_label_ru(),
             "ai_circuit_open": active_module_controller.circuit_open,
@@ -620,7 +646,7 @@ def create_app(
                 generated.compiled.scenario,
                 generated.compiled.raw_text,
             )
-        registry.publish_event(
+        active_registry.publish_event(
             {
                 "event": "ai.modules.updated",
                 "modules": active_module_controller.snapshot().model_dump(),
@@ -636,7 +662,7 @@ def create_app(
 
     @app.get("/api/entities")
     async def list_device_entities() -> list[DeviceEntityRecord]:
-        for dev in registry.list_devices():
+        for dev in active_registry.list_devices():
             active_entity_vault.upsert_device_entity(
                 device_id=dev.device_id,
                 model=dev.info.model,
@@ -711,9 +737,11 @@ def create_app(
             )
 
         last_run_summary: dict[str, Any] | None = None
-        target_run: RunState | None = run_manager.get_run(req.run_id) if req.run_id else None
+        target_run: RunState | None = (
+            active_run_manager.get_run(req.run_id) if req.run_id else None
+        )
         if target_run is None:
-            for item in run_manager.list_runs():
+            for item in active_run_manager.list_runs():
                 if item.scenario_id == scenario.id:
                     target_run = item
                     break
@@ -729,7 +757,7 @@ def create_app(
         screen_pkg = ""
         frame_bytes: bytes | None = None
         if req.device_id:
-            drv = registry.get(req.device_id)
+            drv = active_registry.get(req.device_id)
             if drv is not None:
                 frame_bytes = drv.latest_frame
                 if drv.latest_hierarchy is not None:
@@ -752,7 +780,7 @@ def create_app(
                 summary_ru=summary,
                 tips=tips,
             )
-        registry.publish_event(
+        active_registry.publish_event(
             {
                 "event": "ai.modules.updated",
                 "modules": active_module_controller.snapshot().model_dump(),
@@ -775,7 +803,7 @@ def create_app(
             transport=quota_probe_transport,
         )
         active_module_controller.record_quota_probe(probe_res)
-        registry.publish_event(
+        active_registry.publish_event(
             {
                 "event": "ai.modules.updated",
                 "modules": active_module_controller.snapshot().model_dump(),
@@ -786,13 +814,17 @@ def create_app(
     @app.post("/api/ai/usage/reset")
     async def reset_ai_usage_telemetry() -> LlmUsageTelemetrySnapshot:
         snap = active_module_controller.reset_usage_stats()
-        registry.publish_event(
+        active_registry.publish_event(
             {
                 "event": "ai.modules.updated",
                 "modules": active_module_controller.snapshot().model_dump(),
             }
         )
         return snap
+
+    @app.get("/api/ai/experience")
+    async def get_ai_self_learning_experience() -> ExperienceSummary:
+        return active_experience_store.summary()
 
     @app.post("/api/ai/modules")
     async def update_ai_modules(req: UpdateModulesRequest) -> ExecutionModulesSnapshot:
@@ -806,7 +838,7 @@ def create_app(
             auto_sequential_fallback=req.auto_sequential_fallback,
             reset_circuit=req.reset_circuit,
         )
-        registry.publish_event({"event": "ai.modules.updated", "modules": snap.model_dump()})
+        active_registry.publish_event({"event": "ai.modules.updated", "modules": snap.model_dump()})
         return snap
 
     @app.get("/api/apps")
@@ -845,7 +877,7 @@ def create_app(
 
     @app.post("/api/devices/{device_id}/apps/install")
     async def install_apk_on_device(device_id: str, req: InstallApkRequest) -> dict[str, Any]:
-        driver = registry.get(device_id)
+        driver = active_registry.get(device_id)
         if driver is None:
             raise HTTPException(status_code=404, detail=f"Устройство «{device_id}» не найдено")
         try:
@@ -855,7 +887,7 @@ def create_app(
 
         try:
             result = await install_apk_on_registered_device(
-                registry=registry,
+                registry=active_registry,
                 driver=driver,
                 apk_path=target,
                 grant_permissions=req.grant_permissions,
@@ -873,7 +905,7 @@ def create_app(
 
     @app.post("/api/devices/{device_id}/apps/stop")
     async def stop_app_on_device(device_id: str, req: StopDeviceAppRequest) -> dict[str, Any]:
-        driver = registry.get(device_id)
+        driver = active_registry.get(device_id)
         if driver is None:
             raise HTTPException(status_code=404, detail=f"Устройство «{device_id}» не найдено")
         ack = await driver.stop_app(req.package.strip(), clear_data=req.clear_data)
@@ -881,18 +913,18 @@ def create_app(
 
     @app.get("/api/devices")
     async def list_devices() -> list[dict[str, Any]]:
-        return [d.model_dump() for d in registry.list_devices()]
+        return [d.model_dump() for d in active_registry.list_devices()]
 
     @app.post("/api/devices/adb/connect")
     async def connect_adb_device(req: ConnectAdbRequest) -> dict[str, Any]:
         try:
-            driver = await AdbDeviceDriver.connect(serial=req.serial, registry=registry)
+            driver = await AdbDeviceDriver.connect(serial=req.serial, registry=active_registry)
         except Exception as exc:
             raise HTTPException(
                 status_code=400,
                 detail=f"Не удалось подключить ADB-устройство «{req.serial}»: {exc}",
             ) from exc
-        registry.register(driver)
+        active_registry.register(driver)
         active_entity_vault.upsert_device_entity(
             device_id=driver.device_id,
             model=driver.info.model,
@@ -906,7 +938,7 @@ def create_app(
         device_id: str,
         use_cached: bool = False,
     ) -> dict[str, Any]:
-        driver = registry.get(device_id)
+        driver = active_registry.get(device_id)
         if driver is None:
             raise HTTPException(status_code=404, detail=f"Устройство «{device_id}» не найдено")
 
@@ -935,7 +967,7 @@ def create_app(
 
     @app.post("/api/devices/{device_id}/open-url")
     async def open_device_url(device_id: str, req: OpenDeviceUrlRequest) -> dict[str, Any]:
-        driver = registry.get(device_id)
+        driver = active_registry.get(device_id)
         if driver is None:
             raise HTTPException(status_code=404, detail=f"Устройство «{device_id}» не найдено")
         target_url = req.url.strip()
@@ -946,7 +978,7 @@ def create_app(
 
     @app.post("/api/devices/{device_id}/key")
     async def press_device_key(device_id: str, req: PressDeviceKeyRequest) -> dict[str, Any]:
-        driver = registry.get(device_id)
+        driver = active_registry.get(device_id)
         if driver is None:
             raise HTTPException(status_code=404, detail=f"Устройство «{device_id}» не найдено")
         ack = await driver.press_key(req.key)
@@ -954,7 +986,7 @@ def create_app(
 
     @app.post("/api/devices/{device_id}/type")
     async def manual_type_on_device(device_id: str, req: ManualDeviceTypeRequest) -> dict[str, Any]:
-        driver = registry.get(device_id)
+        driver = active_registry.get(device_id)
         if driver is None:
             raise HTTPException(status_code=404, detail=f"Устройство «{device_id}» не найдено")
         seq = manual_synth.synthesize_typing(req.text)
@@ -963,7 +995,7 @@ def create_app(
 
     @app.post("/api/devices/{device_id}/reset")
     async def reset_device(device_id: str) -> dict[str, Any]:
-        driver = registry.get(device_id)
+        driver = active_registry.get(device_id)
         if driver is None:
             raise HTTPException(status_code=404, detail=f"Устройство «{device_id}» не найдено")
         ack = await driver.reset_state()
@@ -1016,11 +1048,11 @@ def create_app(
 
     @app.get("/api/runs")
     async def list_runs() -> list[RunState]:
-        return run_manager.list_runs()
+        return active_run_manager.list_runs()
 
     @app.get("/api/runs/{run_id}")
     async def get_run(run_id: str) -> RunState:
-        state = run_manager.get_run(run_id)
+        state = active_run_manager.get_run(run_id)
         if state is None:
             raise HTTPException(status_code=404, detail=f"Запуск «{run_id}» не найден")
         return state
@@ -1050,7 +1082,7 @@ def create_app(
             )
 
         try:
-            return await run_manager.start_run(
+            return await active_run_manager.start_run(
                 device_id=req.device_id,
                 scenario=scenario,
                 variables=req.variables,
@@ -1066,22 +1098,22 @@ def create_app(
     @app.post("/api/runs/{run_id}/pause")
     async def pause_run(run_id: str) -> RunState:
         try:
-            return await run_manager.pause_run(run_id)
+            return await active_run_manager.pause_run(run_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/api/runs/{run_id}/resume")
     async def resume_run(run_id: str) -> RunState:
         try:
-            return await run_manager.resume_run(run_id)
+            return await active_run_manager.resume_run(run_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/api/runs/{run_id}/resolve")
     async def resolve_run(run_id: str, req: ResolveRunRequest) -> RunState:
         try:
-            return await run_manager.resolve_run(
-                run_id,
+            return await active_run_manager.resolve_run(
+                run_id,\
                 decision=req.decision,
                 note=req.note,
             )
@@ -1094,7 +1126,7 @@ def create_app(
         req: ProvideRunCredentialsRequest,
     ) -> RunState:
         try:
-            return await run_manager.provide_credentials_and_resume(
+            return await active_run_manager.provide_credentials_and_resume(
                 run_id,
                 login=req.login,
                 password=req.password,
@@ -1110,7 +1142,7 @@ def create_app(
         override_id: str,
     ) -> dict[str, Any]:
         try:
-            run_state, ov = run_manager.find_override(run_id, override_id)
+            run_state, ov = active_run_manager.find_override(run_id, override_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -1126,7 +1158,7 @@ def create_app(
                 ov.step_suffix,
                 {"selector": ov.new_config["selector"]},
             )
-        registry.publish_event(
+        active_registry.publish_event(
             {
                 "event": "run.config.override",
                 "run_id": run_id,
@@ -1146,7 +1178,7 @@ def create_app(
         override_id: str,
     ) -> dict[str, Any]:
         try:
-            run_state, ov = run_manager.find_override(run_id, override_id)
+            run_state, ov = active_run_manager.find_override(run_id, override_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -1161,7 +1193,7 @@ def create_app(
                 ov.service_domain,
                 ov.step_suffix,
             )
-        registry.publish_event(
+        active_registry.publish_event(
             {
                 "event": "run.config.override",
                 "run_id": run_id,
@@ -1178,7 +1210,7 @@ def create_app(
     @app.post("/api/runs/{run_id}/stop")
     async def stop_run(run_id: str) -> RunState:
         try:
-            return await run_manager.stop_run(run_id)
+            return await active_run_manager.stop_run(run_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -1213,10 +1245,10 @@ def create_app(
                 hello=hello_payload,
                 send_text_fn=websocket.send_text,
                 close_fn=_safe_close,
-                registry=registry,
+                registry=active_registry,
                 driver_kind=inferred_kind,
             )
-            registry.register(driver)
+            active_registry.register(driver)
             active_entity_vault.upsert_device_entity(
                 device_id=driver.device_id,
                 model=driver.info.model,
@@ -1240,8 +1272,8 @@ def create_app(
             with contextlib.suppress(Exception):
                 await websocket.close()
         finally:
-            if driver is not None and registry.get(driver.device_id) is driver:
-                await registry.unregister(driver.device_id)
+            if driver is not None and active_registry.get(driver.device_id) is driver:
+                await active_registry.unregister(driver.device_id)
 
     @app.websocket("/ws/dashboard")
     async def ws_dashboard_endpoint(
@@ -1253,10 +1285,10 @@ def create_app(
             return
 
         await websocket.accept()
-        event_queue = registry.subscribe_events()
+        event_queue = active_registry.subscribe_events()
         active_device_id = device_id
         frame_queue: asyncio.Queue[bytes] | None = (
-            registry.subscribe_frames(active_device_id) if active_device_id else None
+            active_registry.subscribe_frames(active_device_id) if active_device_id else None
         )
         stop_flag = asyncio.Event()
 
@@ -1289,19 +1321,21 @@ def create_app(
                 if action == "subscribe_device":
                     new_id = str(cmd.get("device_id") or "")
                     if active_device_id and frame_queue is not None:
-                        registry.unsubscribe_frames(active_device_id, frame_queue)
+                        active_registry.unsubscribe_frames(active_device_id, frame_queue)
                     active_device_id = new_id or None
                     frame_queue = (
-                        registry.subscribe_frames(active_device_id) if active_device_id else None
+                        active_registry.subscribe_frames(active_device_id)
+                        if active_device_id
+                        else None
                     )
 
                 elif action == "manual_tap" and active_device_id:
-                    drv = registry.get(active_device_id)
+                    drv = active_registry.get(active_device_id)
                     if drv is not None:
                         x = float(cmd.get("x", 0))
                         y = float(cmd.get("y", 0))
                         touch = manual_synth.synthesize_point_tap(x, y, drv.info.screen)
-                        registry.publish_event(
+                        active_registry.publish_event(
                             {
                                 "event": "run.step.motorics",
                                 "run_id": "manual",
@@ -1316,7 +1350,7 @@ def create_app(
                         await drv.send_touch_path(touch)
 
                 elif action == "manual_swipe" and active_device_id:
-                    drv = registry.get(active_device_id)
+                    drv = active_registry.get(active_device_id)
                     if drv is not None:
                         x1 = float(cmd.get("x1", 0))
                         y1 = float(cmd.get("y1", 0))
@@ -1325,7 +1359,7 @@ def create_app(
                         swipe = manual_synth.synthesize_swipe_between(
                             (x1, y1), (x2, y2), drv.info.screen
                         )
-                        registry.publish_event(
+                        active_registry.publish_event(
                             {
                                 "event": "run.step.motorics",
                                 "run_id": "manual",
@@ -1350,9 +1384,9 @@ def create_app(
                 await event_task
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await frame_task
-            registry.unsubscribe_events(event_queue)
+            active_registry.unsubscribe_events(event_queue)
             if active_device_id and frame_queue is not None:
-                registry.unsubscribe_frames(active_device_id, frame_queue)
+                active_registry.unsubscribe_frames(active_device_id, frame_queue)
 
     if static_dir is not None and (static_dir / "index.html").is_file():
         assets_dir = static_dir / "assets"

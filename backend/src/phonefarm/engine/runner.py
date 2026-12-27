@@ -1,7 +1,9 @@
 """ScenarioRunner Closed-Loop Control System (DSL v1.0-v1.5) with Strict 3-Tier Cascade
 (`1: Algorithm + StepPostCheck + Domain Guard -> 2: Algorithm + AI Hot JSON Override -> 3: HITL`),
-Post-Fitts' Law CLS Coordinate Re-Verification, Safety Interlock (`CAPTCHA` / `2FA`),
-`EntityVaultDB` Credential Prompting, Multi-Service Fault Isolation, and 3-Level Verification.
+Verified Selector Patch Persistence & Rollback, Self-Learning Memory (`LlmExperienceStore`),
+Stuck Screen / Loop Guard, Post-Type Field Verification, Post-Fitts' Law CLS Coordinate
+Re-Verification, Safety Interlock (`CAPTCHA` / `2FA`), `EntityVaultDB` Credential Prompting,
+Multi-Service Fault Isolation, and 3-Level Verification.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_serializer
 
+from phonefarm.ai.experience import LlmExperienceStore, canonical_selector_key
 from phonefarm.ai.modules import RuntimeModuleController
 from phonefarm.dal.adb_driver import AdbDeviceDriver
 from phonefarm.dal.base import ApkInstallerProvider, DeviceDriver
@@ -25,7 +28,12 @@ from phonefarm.domain.entity_vault import (
     EntityVaultDB,
     normalize_service_domain,
 )
-from phonefarm.domain.pfdp import ScreenHierarchyPayload, UiBounds, UiNode
+from phonefarm.domain.pfdp import (
+    ScreenHierarchyPayload,
+    TypeSequenceCommandPayload,
+    UiBounds,
+    UiNode,
+)
 from phonefarm.domain.scenario import (
     COMPLETE_STEP_ID,
     AiBranchStep,
@@ -60,6 +68,7 @@ from phonefarm.engine.incidents import (
     IncidentStore,
     ScenarioIncident,
     SwipeDirectionName,
+    compute_screen_signature,
     detect_active_security_widget,
     extract_browser_url_bar,
     inspect_domain_hijack,
@@ -138,6 +147,13 @@ def _extract_step_suffix(step_id: str, block_id: str) -> str:
     if "__" in step_id:
         return step_id.split("__", 1)[1]
     return step_id
+
+
+def _step_selector_signature(step: ScenarioStep) -> str:
+    sel = getattr(step, "selector", None)
+    if isinstance(sel, ElementSelector):
+        return canonical_selector_key(sel.model_dump(exclude_none=True))
+    return step.action
 
 
 def resolve_safe_apk_path(apps_dir: Path, filename: str) -> Path:
@@ -326,9 +342,11 @@ class _ActiveRunContext:
         incident_advisor: IncidentAdvisor,
         module_controller: RuntimeModuleController,
         entity_vault: EntityVaultDB | None,
+        experience_store: LlmExperienceStore | None = None,
         apps_dir: Path,
         delay_scale: float,
         pause_on_error: bool,
+        auto_persist_overrides: bool = True,
     ) -> None:
         self.state = state
         for step in scenario.steps:
@@ -350,9 +368,11 @@ class _ActiveRunContext:
         self.incident_advisor = incident_advisor
         self.module_controller = module_controller
         self.entity_vault = entity_vault
+        self.experience_store = experience_store
         self.apps_dir = apps_dir
         self.delay_scale = max(0.0, delay_scale)
         self.pause_on_error = pause_on_error
+        self.auto_persist_overrides = auto_persist_overrides
         self.synth = HumanMotoricsSynthesizer(profile=scenario.human_profile)
         self._step_index_map: dict[str, int] = {st.id: i for i, st in enumerate(self.runtime_steps)}
         self._last_transition_kind: TransitionKind = "linear"
@@ -360,6 +380,7 @@ class _ActiveRunContext:
         self._typed_since_last_nav: bool = False
         self._verified_steps_count: int = 0
         self._block_verdicts: dict[str, BlockVerificationItem] = {}
+        self._pending_step_overrides: dict[int, ConfigOverrideRecord] = {}
         self._active_guard_block_id: str = ""
         self._active_guard_domain: str = ""
         self._prev_guard_domain: str = ""
@@ -786,6 +807,7 @@ class _ActiveRunContext:
             status="active",
         )
         self.state.config_overrides.append(record)
+        self._pending_step_overrides[idx] = record
         self.registry.publish_event(
             {
                 "event": "run.config.override",
@@ -795,6 +817,79 @@ class _ActiveRunContext:
             }
         )
         return record
+
+    def _finalize_pending_step_override_success(self, idx: int, step: ScenarioStep) -> None:
+        ov = self._pending_step_overrides.pop(idx, None)
+        if ov is None:
+            return
+        latest_h = self.driver.latest_hierarchy
+        if detect_active_security_widget(latest_h) is not None:
+            return
+        blk_verdict = self._block_verdicts.get(step.block_id) if step.block_id else None
+        if blk_verdict is not None and blk_verdict.status == "failed":
+            return
+
+        sel_dict = ov.new_config.get("selector")
+        if self.experience_store is not None and isinstance(sel_dict, dict):
+            self.experience_store.record_outcome(
+                service_domain=ov.service_domain or "generic",
+                step_suffix=ov.step_suffix or step.id,
+                action_kind="patch_step_and_retry",
+                outcome="success",
+                selector=sel_dict,
+                screen_signature=compute_screen_signature(latest_h),
+                detail_ru=ov.reason or "Проверенный патч САР сохранен в память самообучения",
+            )
+        if not self.auto_persist_overrides:
+            return
+
+        ov.status = "persisted"
+        if (
+            self.entity_vault is not None
+            and ov.service_domain
+            and ov.step_suffix
+            and isinstance(sel_dict, dict)
+        ):
+            self.entity_vault.save_domain_step_override(
+                ov.service_domain,
+                ov.step_suffix,
+                {"selector": sel_dict},
+            )
+        self.registry.publish_event(
+            {
+                "event": "run.config.override",
+                "run_id": self.state.run_id,
+                "device_id": self.state.device_id,
+                "override": ov.model_dump(),
+            }
+        )
+
+    def _rollback_pending_step_override_failure(self, idx: int, exc: Exception) -> None:
+        ov = self._pending_step_overrides.pop(idx, None)
+        if ov is None:
+            return
+        ov.status = "rolled_back"
+        with contextlib.suppress(Exception):
+            self.runtime_steps[idx] = validate_scenario_step_dict(ov.previous_config)
+        bad_sel = ov.new_config.get("selector")
+        if self.experience_store is not None:
+            self.experience_store.record_outcome(
+                service_domain=ov.service_domain or "generic",
+                step_suffix=ov.step_suffix or ov.step_id,
+                action_kind="patch_step_and_retry",
+                outcome="failure",
+                selector=bad_sel if isinstance(bad_sel, dict) else None,
+                screen_signature=compute_screen_signature(self.driver.latest_hierarchy),
+                detail_ru=f"Патч селектора отклонен САР: {exc}",
+            )
+        self.registry.publish_event(
+            {
+                "event": "run.config.override",
+                "run_id": self.state.run_id,
+                "device_id": self.state.device_id,
+                "override": ov.model_dump(),
+            }
+        )
 
     async def _inspect_screen_elements(
         self,
@@ -1137,6 +1232,52 @@ class _ActiveRunContext:
             f"Пост-проверка касания на шаге «{step_id}» не подтверждена: "
             "целевая реакция страницы не наступила."
         )
+
+    async def _verify_post_type_text_applied(
+        self,
+        *,
+        idx: int,
+        step: HumanTypeStep,
+        rendered_text: str,
+        type_cmd: TypeSequenceCommandPayload,
+    ) -> None:
+        if not rendered_text or step.post_check is None or not step.post_check.verify_text_applied:
+            return
+        await self.scaled_sleep_ms(step.post_check.settle_ms)
+        await self.checkpoint()
+        after_h = await self.driver.request_hierarchy()
+        self.driver.latest_hierarchy = after_h
+        self._assert_hierarchy_domain_guard(step, after_h)
+
+        rendered_sel = step.selector.render(self.state.variables)
+        checked = self._match_selector_in_snapshot(rendered_sel, after_h, prefer_editable=True)
+        if checked is None or not checked.editable or bool(checked.text.strip()):
+            return
+
+        label = checked.resource_id or step.id
+        self.add_log(
+            "warning",
+            f"[{idx + 1}/{self.state.total_steps}] Пост-проверка ввода САР: поле «{label}» "
+            "осталось пустым после набора -> однократный повтор фокуса и ввода",
+            step.id,
+        )
+        refocus_tap = self.synth.synthesize_tap(checked.bounds)
+        await self.driver.send_touch_path(refocus_tap)
+        await self.scaled_sleep_ms(180)
+        await self.checkpoint()
+        await self.driver.send_type_sequence(type_cmd)
+        self._typed_since_last_nav = True
+
+        await self.scaled_sleep_ms(step.post_check.settle_ms)
+        await self.checkpoint()
+        retry_h = await self.driver.request_hierarchy()
+        self.driver.latest_hierarchy = retry_h
+        retry_node = self._match_selector_in_snapshot(rendered_sel, retry_h, prefer_editable=True)
+        if retry_node is not None and retry_node.editable and not retry_node.text.strip():
+            raise StepVerificationError(
+                f"Поле «{retry_node.resource_id or step.id}» осталось пустым после повторного "
+                "ввода — отправка пустой формы заблокирована датчиком САР."
+            )
 
     async def _perform_motorized_long_press(
         self,
@@ -1996,6 +2137,7 @@ class _ActiveRunContext:
                         f"({len(type_cmd.keystrokes)} нажатий)",
                         step.id,
                     )
+                    skipped_disabled = False
                     try:
                         await self.driver.send_type_sequence(type_cmd)
                         self._typed_since_last_nav = True
@@ -2023,6 +2165,7 @@ class _ActiveRunContext:
                             and not target_input.editable
                             and gboard_hidden
                         ):
+                            skipped_disabled = True
                             label = target_input.resource_id or step.id
                             self.add_log(
                                 "warning",
@@ -2032,6 +2175,13 @@ class _ActiveRunContext:
                             )
                         else:
                             raise
+                    if not skipped_disabled:
+                        await self._verify_post_type_text_applied(
+                            idx=idx,
+                            step=step,
+                            rendered_text=rendered_text,
+                            type_cmd=type_cmd,
+                        )
             jump_target = step.next_step_id
 
         elif isinstance(step, HumanSwipeStep):
@@ -2182,6 +2332,7 @@ class _ActiveRunContext:
             came_from_explicit_jump = False
             ai_attempts_per_step: dict[int, int] = {}
             domain_guard_attempts: dict[int, int] = {}
+            stuck_state_counts: dict[tuple[int, str, str], int] = {}
             last_click_step_idx: int | None = None
 
             while idx < len(self.runtime_steps):
@@ -2210,8 +2361,10 @@ class _ActiveRunContext:
                         "возможен бесконечный цикл"
                     )
 
+                failed_step_sel_sig = _step_selector_signature(step)
                 try:
                     jump_target = await self.execute_step(idx, step)
+                    self._finalize_pending_step_override_success(idx, step)
                     if isinstance(step, HumanTapStep) or (
                         isinstance(step, ScrollToElementStep) and step.tap_when_found
                     ):
@@ -2242,6 +2395,8 @@ class _ActiveRunContext:
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
+                    self._rollback_pending_step_override_failure(idx, exc)
+
                     # Tier-1 Closed-Loop Domain Guard: recover from ad click-hijack immediately
                     # via `back` (or fallback re-navigation to `login_url`) before trying AI.
                     if (
@@ -2279,12 +2434,37 @@ class _ActiveRunContext:
                         continue
 
                     incident = await self._capture_incident(idx=idx, step=step, exc=exc)
+                    screen_sig = compute_screen_signature(self.driver.latest_hierarchy)
+                    loop_key = (idx, failed_step_sel_sig, screen_sig)
+                    seen_cnt = stuck_state_counts.get(loop_key, 0) + 1
+                    stuck_state_counts[loop_key] = seen_cnt
+                    loop_guard_tripped = seen_cnt >= 2 and not incident.requires_human_security_gate
 
                     # Strict 3-Tier Cascade:
                     # Tier 1 failed -> ALWAYS try Tier 2 (Algorithm + AI) when AI healing is active!
-                    can_try_tier2 = self.module_controller.effective_ai_healing and not isinstance(
-                        self.incident_advisor, HumanOnlyIncidentAdvisor
+                    can_try_tier2 = (
+                        not loop_guard_tripped
+                        and self.module_controller.effective_ai_healing
+                        and not isinstance(self.incident_advisor, HumanOnlyIncidentAdvisor)
                     )
+                    if loop_guard_tripped:
+                        self.add_log(
+                            "warning",
+                            f"[{idx + 1}/{self.state.total_steps}] 🔁 Loop Guard САР: "
+                            f"обнаружено зацикливание неизменного экрана ({screen_sig}) "
+                            f"на шаге «{step.id}» — повторные запросы к LLM остановлены",
+                            step.id,
+                        )
+                        if self.experience_store is not None:
+                            self.experience_store.record_outcome(
+                                service_domain=self._resolve_guard_service_domain(step)
+                                or "generic",
+                                step_suffix=_extract_step_suffix(step.id, step.block_id),
+                                action_kind="loop_guard",
+                                outcome="failure",
+                                screen_signature=screen_sig,
+                                detail_ru=f"Зацикливание экрана на шаге {step.id}: {exc}",
+                            )
 
                     if incident.requires_human_security_gate:
                         hint_txt = (
@@ -2683,7 +2863,10 @@ class RunManager:
         incident_advisor: IncidentAdvisor | None = None,
         module_controller: RuntimeModuleController | None = None,
         entity_vault: EntityVaultDB | None = None,
+        experience_store: LlmExperienceStore | None = None,
         apps_dir: Path | None = None,
+        delay_scale: float = 1.0,
+        auto_persist_overrides: bool | None = None,
     ) -> None:
         self._registry = registry
         self._ocr_engine: OcrEngine = ocr_engine or LocalPfvfOcrEngine()
@@ -2699,6 +2882,9 @@ class RunManager:
             )
         )
         self._entity_vault = entity_vault
+        self._experience_store = experience_store
+        self._default_delay_scale = max(0.0, delay_scale)
+        self._default_auto_persist_overrides = auto_persist_overrides
         default_apps = Path(__file__).resolve().parents[4] / "apps"
         self._apps_dir: Path = apps_dir if apps_dir is not None else default_apps
         self._runs: dict[str, _ActiveRunContext] = {}
@@ -2719,6 +2905,10 @@ class RunManager:
     @property
     def entity_vault(self) -> EntityVaultDB | None:
         return self._entity_vault
+
+    @property
+    def experience_store(self) -> LlmExperienceStore | None:
+        return self._experience_store
 
     def get_run(self, run_id: str) -> RunState | None:
         ctx = self._runs.get(run_id)
@@ -2742,13 +2932,14 @@ class RunManager:
 
     async def start_run(
         self,
-        *,
         device_id: str,
         scenario: ScenarioDefinition,
+        *,
         variables: dict[str, str] | None = None,
-        delay_scale: float = 1.0,
+        delay_scale: float | None = None,
         pause_on_error: bool = False,
         replace_paused: bool = True,
+        auto_persist_overrides: bool | None = None,
     ) -> RunState:
         driver = self._registry.get(device_id)
         if driver is None:
@@ -2785,6 +2976,18 @@ class RunManager:
             for k, v in variables.items():
                 merged_vars[k] = str(v)
 
+        effective_delay_scale = (
+            self._default_delay_scale if delay_scale is None else max(0.0, delay_scale)
+        )
+        resolved_auto_persist = (
+            auto_persist_overrides
+            if auto_persist_overrides is not None
+            else (
+                self._default_auto_persist_overrides
+                if self._default_auto_persist_overrides is not None
+                else (not pause_on_error)
+            )
+        )
         run_id = str(uuid.uuid4())
         state = RunState(
             run_id=run_id,
@@ -2809,9 +3012,11 @@ class RunManager:
             incident_advisor=self._incident_advisor,
             module_controller=self._module_controller,
             entity_vault=self._entity_vault,
+            experience_store=self._experience_store,
             apps_dir=self._apps_dir,
-            delay_scale=delay_scale,
+            delay_scale=effective_delay_scale,
             pause_on_error=pause_on_error,
+            auto_persist_overrides=resolved_auto_persist,
         )
         self._runs[run_id] = ctx
         self._device_active_run[device_id] = run_id

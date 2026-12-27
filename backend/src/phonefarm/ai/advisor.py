@@ -1,7 +1,7 @@
 """Modular Tier-2 AI Supervisor (`Closed-Loop Feedback Controller`) for bounded `ai_branch`,
 Hot Runtime JSON Step Overrides (`patch_step_and_retry`), Domain Guard Back-Navigation
-(`navigate_back_and_retry`), Block Outcome Verification, CAPTCHA Safety Interlock Hints,
-and Scenario Coaching.
+(`navigate_back_and_retry`), Self-Learning Experience Memory (`LlmExperienceStore`),
+Block Outcome Verification, CAPTCHA Safety Interlock Hints, and Scenario Coaching.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import Any, cast
 from pydantic import BaseModel, ConfigDict, Field
 
 from phonefarm.ai.client import AiGatewayError, AiStructuredClient, HttpAiGatewayClient
+from phonefarm.ai.experience import LlmExperienceStore
 from phonefarm.ai.modules import RuntimeModuleController
 from phonefarm.config import CoreSettings
 from phonefarm.domain.scenario import (
@@ -46,6 +47,12 @@ _ALLOWED_CONDITION_TYPES: frozenset[str] = frozenset(
         "ai_context_check",
     }
 )
+
+
+def _extract_step_suffix_from_id(step_id: str) -> str:
+    if "__" in step_id:
+        return step_id.split("__", 1)[1]
+    return step_id
 
 
 def _normalize_condition_patch(raw_patch: dict[str, Any]) -> dict[str, str] | None:
@@ -178,9 +185,15 @@ class AiSupervisorAdvisor:
         *,
         client: AiStructuredClient | None,
         module_controller: RuntimeModuleController,
+        experience_store: LlmExperienceStore | None = None,
     ) -> None:
         self._client = client
         self._modules = module_controller
+        self._experience_store = experience_store
+
+    @property
+    def experience_store(self) -> LlmExperienceStore | None:
+        return self._experience_store
 
     def _record_client_success(self, latency_ms: int, operation: Any) -> None:
         self._modules.record_ai_success(
@@ -205,11 +218,16 @@ class AiSupervisorAdvisor:
         module_controller: RuntimeModuleController,
         *,
         client: AiStructuredClient | None = None,
+        experience_store: LlmExperienceStore | None = None,
     ) -> AiSupervisorAdvisor:
         resolved_client: AiStructuredClient | None = client or (
             HttpAiGatewayClient.from_settings(settings) if module_controller.ai_configured else None
         )
-        return cls(client=resolved_client, module_controller=module_controller)
+        return cls(
+            client=resolved_client,
+            module_controller=module_controller,
+            experience_store=experience_store,
+        )
 
     async def coach_scenario(
         self,
@@ -460,7 +478,7 @@ class AiSupervisorAdvisor:
             "ONE branch key from `allowed_branches`. Never invent keys. Respond ONLY with a JSON "
             'object: {"branch": "<key>", "reason": "<brief Russian explanation>"}.'
         )
-        user_payload = {
+        user_payload: dict[str, Any] = {
             "step_id": step_id,
             "goal": goal,
             "allowed_branches": allowed_keys,
@@ -468,6 +486,12 @@ class AiSupervisorAdvisor:
             "screen_activity": screen_activity,
             "visible_elements": visible_elements,
         }
+        if self._experience_store is not None:
+            url_hint = extract_url_bar_from_visible_summary(visible_elements)
+            user_payload["experience_memory"] = self._experience_store.build_prompt_memory(
+                url_hint,
+                _extract_step_suffix_from_id(step_id),
+            )
         frame_for_ai = pfvf_frame if self._modules.ai_vision_enabled else None
 
         t0 = time.monotonic()
@@ -556,6 +580,8 @@ class AiSupervisorAdvisor:
         hijack_warning = incident.domain_hijack_reason or (
             hijack.reason_ru if hijack is not None else ""
         )
+        step_suffix = _extract_step_suffix_from_id(incident.step_id)
+        domain_for_mem = incident.service_domain or current_url
 
         valid_jumps = set(allowed_step_ids or []) | {COMPLETE_STEP_ID}
         system_prompt = (
@@ -570,6 +596,9 @@ class AiSupervisorAdvisor:
             "landing page and NEVER patch selectors to match the foreign site — always choose "
             "`navigate_back_and_retry` (or `jump_to_step` to the block's `open_login` step) to "
             "return back to `service_domain`. "
+            "SELF-LEARNING MEMORY RULE: Check `experience_memory` if provided. Reuse proven "
+            "patterns from `verified_successes` when matching visible elements, and NEVER "
+            "propose any selector listed in `forbidden_failures`. "
             "If still on the target `service_domain` and the target input/button has a different "
             "selector (`resource_id`, `text`, `text_contains`, `content_desc`), prefer "
             "`patch_step_and_retry` with `patched_selector` so the step JSON is hot-patched "
@@ -599,6 +628,11 @@ class AiSupervisorAdvisor:
             "visible_elements": incident.visible_elements_sample,
             "allowed_step_ids": sorted(valid_jumps),
         }
+        if self._experience_store is not None:
+            user_payload["experience_memory"] = self._experience_store.build_prompt_memory(
+                domain_for_mem,
+                step_suffix,
+            )
         frame_for_ai = pfvf_frame if self._modules.ai_vision_enabled else None
 
         t0 = time.monotonic()
@@ -632,6 +666,25 @@ class AiSupervisorAdvisor:
                     action="escalate_human",
                     reason=(
                         "AI предложил некорректный или защищённый селектор — передано оператору."
+                    ),
+                    latency_ms=latency_ms,
+                )
+            exp = self._experience_store
+            if exp is not None and exp.is_selector_known_failed(
+                domain_for_mem,
+                step_suffix,
+                cleaned_sel,
+            ):
+                self._record_client_failure(
+                    "invalid_response",
+                    f"Повтор ранее провального селектора на {domain_for_mem}/{step_suffix}",
+                    "ai_healing",
+                )
+                return IncidentAdvice(
+                    action="escalate_human",
+                    reason=(
+                        "AI предложил селектор из черного списка неудач самообучения — "
+                        "повтор заблокирован, передано оператору."
                     ),
                     latency_ms=latency_ms,
                 )

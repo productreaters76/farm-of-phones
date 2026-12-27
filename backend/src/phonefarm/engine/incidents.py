@@ -1,10 +1,11 @@
 """Unexpected-case (incident) collector, Safety Interlock (`CAPTCHA` / `2FA`),
-Domain Guard (`url_bar` ad-hijack / foreign-domain detector), and 3-Tier Closed-Loop
-AI-Advisor -> Human-Operator escalation contracts.
+Domain Guard (`url_bar` ad-hijack / foreign-domain detector), Screen Signature Loop Guard,
+and 3-Tier Closed-Loop AI-Advisor -> Human-Operator escalation contracts.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 import time
 import uuid
@@ -548,6 +549,38 @@ _NOISY_CONTAINER_IDS: frozenset[str] = frozenset(
         "edge_to_edge_bottom_chin",
     }
 )
+
+
+def compute_screen_signature(
+    hierarchy: ScreenHierarchyPayload | None,
+    ocr_texts: list[str] | None = None,
+) -> str:
+    """Compute a stable 16-char SHA-256 fingerprint of the active UI screen for `Loop Guard`."""
+    parts: list[str] = []
+    if hierarchy is not None:
+        parts.append(f"pkg={hierarchy.package_name.strip().lower()}")
+        parts.append(f"url={extract_browser_url_bar(hierarchy).lower()}")
+        for node in hierarchy.nodes[:80]:
+            short_id = _short_resource_id(node.resource_id)
+            label = (node.text.strip() or node.content_desc.strip())[:64]
+            if not label and short_id in _NOISY_CONTAINER_IDS:
+                continue
+            if not short_id and not label and not node.editable and not node.clickable:
+                continue
+            b = node.bounds
+            q_bounds = f"{b.left // 16},{b.top // 16},{b.right // 16},{b.bottom // 16}"
+            flags = (
+                f"{int(node.editable)}{int(node.clickable)}{int(node.checked)}"
+            )
+            parts.append(f"{short_id}|{node.class_name}|{label}|{flags}|{q_bounds}")
+    if ocr_texts:
+        cleaned_ocr = [t.strip().lower()[:64] for t in ocr_texts if t.strip()]
+        if cleaned_ocr:
+            parts.append("ocr=" + ";".join(cleaned_ocr[:20]))
+    if not parts:
+        return "empty_screen_000"
+    raw = "\n".join(parts).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 def summarize_visible_elements(
