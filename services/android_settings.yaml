@@ -1,0 +1,20 @@
+id: "android_settings"
+name: "Настройки Android (Система)"
+icon: "⚙️"
+category: "system"
+package: "com.android.settings"
+description: "Системные настройки смартфона Android для проверки навигации, биометрической прокрутки Безье и чтения параметров устройства."
+actions:
+  - id: "navigate_section"
+    intent: "system_nav"
+    name: "Открыть раздел Настроек прокруткой"
+    description: "Чистый старт com.android.settings, плавная прокрутка до нужного раздела, касание и проверка открытого экрана."
+    supports_ai_branch: true
+    supports_session_policy: false
+    parameters:
+      - key: "section_title"
+        label_ru: "Название раздела Настроек"
+        default_value: "About phone"
+      - key: "expected_text"
+        label_ru: "Ожидаемый текст внутри раздела"
+        default_value: "Pixel 10a"

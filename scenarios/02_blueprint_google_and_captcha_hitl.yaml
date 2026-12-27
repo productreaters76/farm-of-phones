@@ -1,0 +1,232 @@
+schema_version: '1.5'
+id: blueprint_google_and_captcha_hitl
+name: '2. Сборка: Google Поиск + Форма с Ручной CAPTCHA (САР 3 Уровня)'
+description: 'Двухмодульная сборка САР: 1) Живой поиск в Google с проверкой корректности выдачи; 2) Стенд Google reCAPTCHA без ложных disabled-полей — выбирает живую опцию, формирует подсказку оператору по активной CAPTCHA и после ручного прохождения дожимает Submit со свежими координатами и пост-проверкой.'
+variables:
+  query: PhoneFarm адаптивная система автоматического регулирования
+  favorite_color: Green
+  form_url: https://www.google.com/recaptcha/api2/demo
+human_profile:
+  reading_pause_ms:
+  - 260
+  - 540
+  typing_wpm_range:
+  - 64
+  - 86
+  tap_gaussian_sigma: 0.16
+  swipe_curvature:
+  - 0.06
+  - 0.14
+blocks:
+- block_id: b1_google_live_search
+  kind: service_action
+  title: ''
+  service_id: google_search
+  action_id: search
+  session_policy: relogin
+  fault_policy: stop_on_error
+  ai_enabled: true
+  params:
+    query: PhoneFarm адаптивная система автоматического регулирования
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+- block_id: b2_google_captcha
+  kind: service_action
+  title: ''
+  service_id: google_recaptcha_demo
+  action_id: captcha_form_hitl
+  session_policy: relogin
+  fault_policy: stop_on_error
+  ai_enabled: true
+  params:
+    favorite_color: Green
+    form_url: https://www.google.com/recaptcha/api2/demo
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+steps:
+- title: Открыть Google.com в Chrome
+  block_id: b1_google_live_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  service_domain: google.com
+  id: b1_google_live_search__open_google_search
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: https://www.google.com/?hl=ru
+- title: 'Развилка: Показан баннер Cookie Google?'
+  block_id: b1_google_live_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  service_domain: google.com
+  id: b1_google_live_search__branch_cookie_consent
+  action: branch_on_element
+  timeout_ms: 2000
+  cases:
+  - label: Баннер Cookie -> Принять
+    selector:
+      any_of:
+      - text_contains: Принять все
+      - text_contains: Accept all
+    goto: b1_google_live_search__tap_accept_google_cookies
+  default_goto: b1_google_live_search__type_query
+  default_label: Сразу к строке поиска
+- title: Нажать «Принять все»
+  block_id: b1_google_live_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  service_domain: google.com
+  id: b1_google_live_search__tap_accept_google_cookies
+  action: human_tap
+  branch_only: true
+  next_step_id: b1_google_live_search__type_query
+  timeout_ms: 5000
+  selector:
+    any_of:
+    - text_contains: Принять все
+    - text_contains: Accept all
+- title: Набрать поисковый запрос по Gboard
+  block_id: b1_google_live_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  service_domain: google.com
+  id: b1_google_live_search__type_query
+  action: human_type
+  timeout_ms: 14000
+  selector:
+    any_of:
+    - class_name: android.widget.EditText
+    - text_contains: Поиск
+    - content_desc: Поиск
+    - content_desc: Search
+  text: '{{query}}'
+- title: Нажать Поиск / Enter на Gboard
+  block_id: b1_google_live_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  service_domain: google.com
+  id: b1_google_live_search__press_search_enter
+  action: press_key
+  key: enter
+- title: Плавный просмотр результатов (Безье)
+  block_id: b1_google_live_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  service_domain: google.com
+  id: b1_google_live_search__scroll_results
+  action: human_swipe
+  direction: up
+  distance_ratio: 0.42
+- title: Проверить наличие результатов поиска
+  block_id: b1_google_live_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  service_domain: google.com
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Проверить корректность поисковой выдачи Google по запросу {{query}}
+  id: b1_google_live_search__verify_results
+  action: assert_element
+  timeout_ms: 15000
+  next_step_id: b2_google_captcha__open_form
+  selector:
+    any_of:
+    - text_contains: '{{query}}'
+    - resource_id: rso
+    - resource_id: center_col
+    - text_contains: Результаты
+    - text_contains: Все
+    - text_contains: Картинки
+    - class_name: android.widget.EditText
+- title: Открыть форму Google с reCAPTCHA
+  block_id: b2_google_captcha
+  block_title: 🛡️ Google Форма с CAPTCHA (HITL) • Интерактивная опция + подсказка AI по CAPTCHA + Submit
+  service_id: google_recaptcha_demo
+  service_domain: google.com
+  id: b2_google_captcha__open_form
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{form_url}}'
+- title: Дождаться загрузки интерактивной формы
+  block_id: b2_google_captcha
+  block_title: 🛡️ Google Форма с CAPTCHA (HITL) • Интерактивная опция + подсказка AI по CAPTCHA + Submit
+  service_id: google_recaptcha_demo
+  service_domain: google.com
+  id: b2_google_captcha__wait_form
+  action: wait_for_element
+  timeout_ms: 18000
+  selector:
+    any_of:
+    - resource_id: recaptcha-demo-submit
+    - text_contains: ReCAPTCHA demo
+    - text_contains: Sample Form
+- title: Выбрать живую опцию формы (без disabled-полей)
+  block_id: b2_google_captcha
+  block_title: 🛡️ Google Форма с CAPTCHA (HITL) • Интерактивная опция + подсказка AI по CAPTCHA + Submit
+  service_id: google_recaptcha_demo
+  service_domain: google.com
+  id: b2_google_captcha__select_live_option
+  action: human_tap
+  optional: true
+  timeout_ms: 600
+  selector:
+    any_of:
+    - text_contains: '{{favorite_color}}'
+    - content_desc: '{{favorite_color}}'
+    - text: Green
+    - text: Red
+- title: '👤 Пауза оператора: Ручное прохождение CAPTCHA'
+  block_id: b2_google_captcha
+  block_title: 🛡️ Google Форма с CAPTCHA (HITL) • Интерактивная опция + подсказка AI по CAPTCHA + Submit
+  service_id: google_recaptcha_demo
+  service_domain: google.com
+  id: b2_google_captcha__pause_for_captcha
+  action: pause_for_operator
+  message: 'На форме Google активна проверка reCAPTCHA (поля First/Last/Email на этом стенде disabled у самого Google, выбрана живая опция). Пройдите CAPTCHA вручную в окне смартфона, НЕ нажимая Submit — затем нажмите «▶ Продолжить», и САР дожмёт Submit со свежими координатами.'
+- title: Прокрутить и дожать Submit (с пост-проверкой сдвига)
+  block_id: b2_google_captcha
+  block_title: 🛡️ Google Форма с CAPTCHA (HITL) • Интерактивная опция + подсказка AI по CAPTCHA + Submit
+  service_id: google_recaptcha_demo
+  service_domain: google.com
+  id: b2_google_captcha__tap_submit
+  action: scroll_to_element
+  direction: up
+  max_swipes: 4
+  distance_ratio: 0.35
+  tap_when_found: true
+  selector:
+    any_of:
+    - resource_id: recaptcha-demo-submit
+    - class_name: android.widget.Button
+      text_contains: Submit
+  post_check:
+    settle_ms: 450
+    retry_tap_on_mismatch: true
+    expect_any_selector:
+      any_of:
+      - text_contains: Verification Success
+      - text_contains: Hooray
+- title: Проверить успешное прохождение формы
+  block_id: b2_google_captcha
+  block_title: 🛡️ Google Форма с CAPTCHA (HITL) • Интерактивная опция + подсказка AI по CAPTCHA + Submit
+  service_id: google_recaptcha_demo
+  service_domain: google.com
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Подтвердить отправку формы после ручной CAPTCHA (Verification Success... Hooray!)
+  id: b2_google_captcha__verify_success
+  action: assert_element
+  timeout_ms: 15000
+  selector:
+    any_of:
+    - text_contains: Verification Success
+    - text_contains: Hooray

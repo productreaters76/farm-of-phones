@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.5",
+  "id": "google_recaptcha_demo",
+  "kind": "service_action",
+  "name": "Google Форма с CAPTCHA (HITL)",
+  "icon": "🛡️",
+  "category": "web",
+  "package": "com.android.chrome",
+  "description": "Официальный стенд Google reCAPTCHA: выбирает живую интерактивную опцию формы (без обманчивых disabled-полей), фиксирует факт активной CAPTCHA с подсказкой человеку, а после ручного прохождения капчи нажимает Submit с пост-проверкой координат.",
+  "default_fault_policy": "stop_on_error",
+  "actions": [
+    {
+      "id": "captcha_form_hitl",
+      "intent": "captcha_hitl",
+      "name": "Интерактивная опция + подсказка AI по CAPTCHA + Submit",
+      "description": "Выбирает доступную опцию цвета на форме, передает управление человеку для ручного прохождения CAPTCHA (авто-клики по капче строго заблокированы) и затем надежно дожимает Submit со свежими координатами.",
+      "supports_ai_branch": false,
+      "supports_session_policy": false,
+      "default_session_policy": "relogin",
+      "parameters": [
+        {"key": "favorite_color", "label_ru": "Выбор живой опции формы (Red / Green)", "default_value": "Green"},
+        {"key": "form_url", "label_ru": "URL формы с CAPTCHA", "default_value": "https://www.google.com/recaptcha/api2/demo"}
+      ],
+      "verification": {
+        "kind": "deterministic_and_ai",
+        "goal_ru": "Убедиться, что после ручного прохождения CAPTCHA оператором нажата кнопка Submit и получено подтверждение Verification Success... Hooray!"
+      }
+    }
+  ]
+}

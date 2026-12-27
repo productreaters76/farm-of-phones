@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.5",
+  "id": "adaptive_web_login",
+  "kind": "service_action",
+  "name": "Адаптивный вход (Мульти-сервис САР)",
+  "icon": "🌐",
+  "category": "web",
+  "package": "com.android.chrome",
+  "description": "Универсальный JSON-блок входа на разные веб-сервисы по URL (google.com, ya.ru, account.proton.me, automationexercise.com и др.) с доменной памятью, интеграцией с БД сущностей EntityVaultDB и самокоррекцией САР.",
+  "default_fault_policy": "isolate_and_continue",
+  "actions": [
+    {
+      "id": "adaptive_login",
+      "intent": "login",
+      "name": "Адаптивный вход по URL сервиса",
+      "description": "Адаптируется под смену URL сервиса: подхватывает доменный профиль хоста, берет доступы телефона из БД сущностей (или запрашивает у Оператора) и проверяет корректность каждого шага.",
+      "supports_ai_branch": true,
+      "supports_session_policy": true,
+      "default_session_policy": "relogin",
+      "parameters": [
+        {
+          "key": "login_url",
+          "label_ru": "URL сервиса для входа",
+          "default_value": "https://accounts.google.com/AddSession?hl=ru",
+          "placeholder": "https://accounts.google.com / https://passport.yandex.ru/auth / https://account.proton.me/login"
+        },
+        {
+          "key": "auth_mode",
+          "label_ru": "Режим авторизации (safe_adaptive_probe | full_or_ask_operator)",
+          "default_value": "safe_adaptive_probe",
+          "placeholder": "safe_adaptive_probe или full_or_ask_operator"
+        },
+        {
+          "key": "login",
+          "label_ru": "Логин / Email (пусто = взять из БД телефона-сущности)",
+          "default_value": ""
+        },
+        {
+          "key": "password",
+          "label_ru": "Пароль (пусто = взять из БД телефона-сущности)",
+          "default_value": "",
+          "secret": true
+        }
+      ],
+      "verification": {
+        "kind": "deterministic_and_ai",
+        "goal_ru": "Подтвердить корректный выход на форму авторизации и переход к следующему этапу входа по выбранному режиму."
+      }
+    }
+  ]
+}

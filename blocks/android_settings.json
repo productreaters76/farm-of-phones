@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.5",
+  "id": "android_settings",
+  "kind": "service_action",
+  "name": "Настройки Android (Система)",
+  "icon": "⚙️",
+  "category": "system",
+  "package": "com.android.settings",
+  "description": "Модульный JSON-блок навигации по системным настройкам Android с плавной прокруткой и проверкой открытого раздела.",
+  "default_fault_policy": "stop_on_error",
+  "actions": [
+    {
+      "id": "navigate_section",
+      "intent": "system_nav",
+      "name": "Открыть раздел Настроек прокруткой",
+      "description": "Запускает системные Настройки, прокручивает экран до нужного пункта, открывает его и проверяет содержимое.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "relogin",
+      "parameters": [
+        {"key": "section_title", "label_ru": "Название раздела Настроек", "default_value": "About phone"},
+        {"key": "expected_text", "label_ru": "Ожидаемый текст внутри раздела", "default_value": "Pixel 10a"}
+      ]
+    }
+  ]
+}

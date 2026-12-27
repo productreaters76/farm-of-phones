@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.5",
+  "id": "google_search",
+  "kind": "service_action",
+  "name": "Google Поиск (google.com)",
+  "icon": "🔎",
+  "category": "web",
+  "package": "com.android.chrome",
+  "description": "Модульный JSON-блок поиска в Google на русском и английском по клавишам Gboard с детерминированной и смысловой AI-проверкой корректности выдачи.",
+  "default_fault_policy": "stop_on_error",
+  "actions": [
+    {
+      "id": "search",
+      "intent": "search",
+      "name": "Поиск запроса в Google",
+      "description": "Открывает google.com, закрывает баннер Cookie при появлении, набирает запрос по Gboard и проверяет корректность поисковой выдачи.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "relogin",
+      "parameters": [
+        {
+          "key": "query",
+          "label_ru": "Поисковый запрос",
+          "default_value": "Привет PhoneFarm автоматизация смартфонов"
+        }
+      ],
+      "verification": {
+        "kind": "deterministic_and_ai",
+        "goal_ru": "Проверить, что поисковый запрос реально введен и открыта страница результатов Google с выдачей по теме запроса."
+      }
+    }
+  ]
+}

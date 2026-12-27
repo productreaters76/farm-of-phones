@@ -1,0 +1,83 @@
+id: "automationexercise"
+name: "AutomationExercise (Веб-магазин)"
+icon: "🛒"
+category: "web"
+package: "com.android.chrome"
+description: "Боевой e-commerce сайт automationexercise.com для входа, выхода и полной регистрации через мобильный Chrome и Gboard /dev/uinput."
+actions:
+  - id: "login"
+    intent: "login"
+    name: "Вход в аккаунт"
+    description: "Умный вход с проверкой активной сессии (развилка Выход+Вход или Пропуск), опциональной AI-развилкой и набором логина/пароля по кнопкам Gboard."
+    supports_ai_branch: true
+    supports_session_policy: true
+    default_session_policy: "relogin"
+    parameters:
+      - key: "email"
+        label_ru: "Email аккаунта"
+        default_value: "phonefarm.verified.20261220@mailinator.com"
+      - key: "password"
+        label_ru: "Пароль аккаунта"
+        default_value: "PfLive!Pass2026"
+        secret: true
+      - key: "login_url"
+        label_ru: "URL страницы входа"
+        default_value: "https://automationexercise.com/login"
+  - id: "logout"
+    intent: "logout"
+    name: "Выход из аккаунта"
+    description: "Проверяет наличие активного входа на сайте и безопасно завершает сессию без рекламных оверлеев."
+    supports_ai_branch: false
+    supports_session_policy: false
+    parameters:
+      - key: "logout_url"
+        label_ru: "URL выхода"
+        default_value: "https://automationexercise.com/logout"
+  - id: "register"
+    intent: "register"
+    name: "Регистрация нового аккаунта"
+    description: "Проверка и выход из прошлой сессии, переход к форме New User Signup, ветвление проверки занятого Email, заполнение анкеты и проверка создания аккаунта."
+    supports_ai_branch: true
+    supports_session_policy: false
+    parameters:
+      - key: "account_name"
+        label_ru: "Отображаемое имя"
+        default_value: "Alexey Smirnov"
+      - key: "email"
+        label_ru: "Новый Email для регистрации"
+        default_value: "phonefarm.pixel10a.new@mailinator.com"
+      - key: "password"
+        label_ru: "Пароль нового аккаунта"
+        default_value: "PfLive!User2026"
+        secret: true
+      - key: "first_name"
+        label_ru: "Имя"
+        default_value: "Alexey"
+      - key: "last_name"
+        label_ru: "Фамилия"
+        default_value: "Smirnov"
+      - key: "address"
+        label_ru: "Адрес"
+        default_value: "Nevsky Prospect 28"
+      - key: "state"
+        label_ru: "Регион / Штат"
+        default_value: "Leningrad Oblast"
+      - key: "city"
+        label_ru: "Город"
+        default_value: "Saint Petersburg"
+      - key: "zipcode"
+        label_ru: "Почтовый индекс"
+        default_value: "191186"
+      - key: "mobile_number"
+        label_ru: "Мобильный телефон"
+        default_value: "+79991234567"
+  - id: "verify_session"
+    intent: "verify"
+    name: "Проверка авторизации"
+    description: "Убедиться, что пользователь авторизован на сайте (видна плашка Logged in as / Logout)."
+    supports_ai_branch: false
+    supports_session_policy: false
+    parameters:
+      - key: "expected_text"
+        label_ru: "Ожидаемый текст профиля"
+        default_value: "Logged in as"

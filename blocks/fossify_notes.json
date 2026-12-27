@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.5",
+  "id": "fossify_notes",
+  "kind": "service_action",
+  "name": "Fossify Notes (APK Заметки)",
+  "icon": "📝",
+  "category": "app",
+  "package": "org.fossify.notes",
+  "description": "Модульный JSON-блок локального Android-приложения заметок с автоустановкой APK и набором UTF-8 текста по Gboard.",
+  "default_fault_policy": "stop_on_error",
+  "actions": [
+    {
+      "id": "create_note",
+      "intent": "note",
+      "name": "Создать и проверить заметку",
+      "description": "Проверяет/устанавливает APK Fossify Notes, вводит текст заметки по клавишам Gboard и проверяет сохранение.",
+      "supports_ai_branch": false,
+      "supports_session_policy": false,
+      "default_session_policy": "relogin",
+      "parameters": [
+        {"key": "note_text", "label_ru": "Текст заметки", "default_value": "PhoneFarm APK тест прошел"}
+      ]
+    }
+  ]
+}

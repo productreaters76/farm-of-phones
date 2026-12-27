@@ -1,0 +1,29 @@
+id: "adaptive_web_login"
+name: "Адаптивный вход (Мульти-сервис САР)"
+icon: "🌐"
+category: "web"
+package: "com.android.chrome"
+description: "Универсальный адаптивный вход по URL (google.com, ya.ru, account.proton.me, automationexercise.com и др.) с доменной памятью, базой сущностей EntityVaultDB и обратной связью САР."
+actions:
+  - id: "adaptive_login"
+    intent: "login"
+    name: "Адаптивный вход по URL сервиса"
+    description: "Подхватывает доменный профиль по хосту URL, берет доступы телефона из БД сущностей (или запрашивает у Оператора) и изолирует сбои в цепочке."
+    supports_ai_branch: true
+    supports_session_policy: true
+    default_session_policy: "relogin"
+    parameters:
+      - key: "login_url"
+        label_ru: "URL сервиса для входа"
+        default_value: "https://accounts.google.com/AddSession?hl=ru"
+        placeholder: "https://accounts.google.com / https://passport.yandex.ru/auth / https://account.proton.me/login"
+      - key: "auth_mode"
+        label_ru: "Режим (safe_adaptive_probe | full_or_ask_operator)"
+        default_value: "safe_adaptive_probe"
+      - key: "login"
+        label_ru: "Логин / Email (пусто = из БД сущностей)"
+        default_value: ""
+      - key: "password"
+        label_ru: "Пароль (пусто = из БД сущностей)"
+        default_value: ""
+        secret: true

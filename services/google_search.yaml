@@ -1,0 +1,17 @@
+id: "google_search"
+name: "Google Поиск (google.com)"
+icon: "🔎"
+category: "web"
+package: "com.android.chrome"
+description: "Живой веб-поиск в мобильном Chrome с поддержкой русского UTF-8 набора по кнопкам Gboard и AI-проверкой экрана."
+actions:
+  - id: "search"
+    intent: "search"
+    name: "Поиск запроса в Google"
+    description: "Открытие google.com, закрытие баннера cookie при появлении, физический набор запроса на Gboard (RU/EN), отправка Enter и скролл результатов."
+    supports_ai_branch: true
+    supports_session_policy: false
+    parameters:
+      - key: "query"
+        label_ru: "Поисковый запрос (RU / EN)"
+        default_value: "Привет PhoneFarm автоматизация смартфонов"

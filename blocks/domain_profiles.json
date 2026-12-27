@@ -1,0 +1,354 @@
+{
+  "schema_version": "1.5",
+  "profiles": {
+    "automationexercise.com": {
+      "domain": "automationexercise.com",
+      "title_ru": "AutomationExercise (Веб-магазин)",
+      "default_login_url": "https://automationexercise.com/login",
+      "two_step_flow": false,
+      "entry_login_button_selectors": [
+        {
+          "text_contains": "Signup / Login"
+        }
+      ],
+      "login_input_selectors": [
+        {
+          "resource_id": "login-email"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Email Address"
+        }
+      ],
+      "next_button_selectors": [
+        {
+          "resource_id": "login-button"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text": "Login"
+        }
+      ],
+      "password_input_selectors": [
+        {
+          "resource_id": "login-password"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Password"
+        }
+      ],
+      "submit_button_selectors": [
+        {
+          "resource_id": "login-button"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text": "Login"
+        }
+      ],
+      "logged_in_selectors": [
+        {
+          "text_contains": "Logged in as"
+        },
+        {
+          "text_contains": "Logout"
+        }
+      ],
+      "step_overrides": {},
+      "updated_at_ms": 1798135200000
+    },
+    "google.com": {
+      "domain": "google.com",
+      "title_ru": "Google Аккаунт (google.com)",
+      "default_login_url": "https://accounts.google.com/AddSession?hl=ru",
+      "two_step_flow": true,
+      "entry_login_button_selectors": [
+        {
+          "text": "Войти"
+        },
+        {
+          "text": "Sign in"
+        },
+        {
+          "content_desc": "Войти"
+        },
+        {
+          "content_desc": "Sign in"
+        }
+      ],
+      "login_input_selectors": [
+        {
+          "resource_id": "identifierId"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Телефон или адрес эл. почты"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Email or phone"
+        },
+        {
+          "class_name": "android.widget.EditText"
+        }
+      ],
+      "next_button_selectors": [
+        {
+          "resource_id": "identifierNext"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Далее"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Next"
+        },
+        {
+          "text": "Далее"
+        },
+        {
+          "text": "Next"
+        }
+      ],
+      "password_input_selectors": [
+        {
+          "resource_id": "Passwd"
+        },
+        {
+          "text_contains": "Введите пароль"
+        },
+        {
+          "text_contains": "Enter your password"
+        },
+        {
+          "content_desc": "Введите пароль"
+        },
+        {
+          "content_desc": "Enter your password"
+        }
+      ],
+      "submit_button_selectors": [
+        {
+          "resource_id": "passwordNext"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Далее"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Next"
+        },
+        {
+          "text": "Далее"
+        },
+        {
+          "text": "Next"
+        }
+      ],
+      "logged_in_selectors": [
+        {
+          "text_contains": "Добро пожаловать"
+        },
+        {
+          "text_contains": "Welcome"
+        },
+        {
+          "text_contains": "Аккаунт Google"
+        },
+        {
+          "text_contains": "Google Account"
+        }
+      ],
+      "step_overrides": {},
+      "updated_at_ms": 1798139304634
+    },
+    "proton.me": {
+      "domain": "proton.me",
+      "title_ru": "Proton Account (account.proton.me)",
+      "default_login_url": "https://account.proton.me/login",
+      "two_step_flow": false,
+      "entry_login_button_selectors": [
+        {
+          "text": "Sign in"
+        },
+        {
+          "text": "Войти"
+        }
+      ],
+      "login_input_selectors": [
+        {
+          "resource_id": "username"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Email or username"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "text_contains": "Email"
+        },
+        {
+          "class_name": "android.widget.EditText"
+        }
+      ],
+      "next_button_selectors": [
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Continue"
+        },
+        {
+          "text": "Continue"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Продолжить"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Sign in"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Войти"
+        }
+      ],
+      "password_input_selectors": [
+        {
+          "resource_id": "password"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Password"
+        },
+        {
+          "text_contains": "Password"
+        },
+        {
+          "text_contains": "Пароль"
+        }
+      ],
+      "submit_button_selectors": [
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Sign in"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Войти"
+        }
+      ],
+      "logged_in_selectors": [
+        {
+          "text_contains": "Inbox"
+        },
+        {
+          "text_contains": "Входящие"
+        },
+        {
+          "text_contains": "Account"
+        }
+      ],
+      "step_overrides": {},
+      "updated_at_ms": 1798135200000
+    },
+    "ya.ru": {
+      "domain": "ya.ru",
+      "title_ru": "Яндекс ID (ya.ru / passport.yandex.ru)",
+      "default_login_url": "https://passport.yandex.ru/auth",
+      "two_step_flow": true,
+      "entry_login_button_selectors": [
+        {
+          "text": "Войти"
+        },
+        {
+          "content_desc": "Войти"
+        }
+      ],
+      "login_input_selectors": [
+        {
+          "resource_id": "passp-field-login"
+        },
+        {
+          "resource_id": "passp-field-phone"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "text_contains": "Логин"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "text_contains": "Телефон"
+        },
+        {
+          "class_name": "android.widget.EditText"
+        }
+      ],
+      "next_button_selectors": [
+        {
+          "resource_id": "passp:sign-in"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Войти"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Далее"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Продолжить"
+        },
+        {
+          "text": "Войти"
+        },
+        {
+          "text": "Далее"
+        }
+      ],
+      "password_input_selectors": [
+        {
+          "resource_id": "passp-field-passwd"
+        },
+        {
+          "text_contains": "Введите пароль"
+        },
+        {
+          "content_desc": "Введите пароль"
+        },
+        {
+          "text_contains": "Код"
+        }
+      ],
+      "submit_button_selectors": [
+        {
+          "resource_id": "passp:sign-in"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Войти"
+        },
+        {
+          "class_name": "android.widget.Button",
+          "text_contains": "Продолжить"
+        }
+      ],
+      "logged_in_selectors": [
+        {
+          "text_contains": "Яндекс ID"
+        },
+        {
+          "text_contains": "Профиль"
+        },
+        {
+          "text_contains": "Почта"
+        }
+      ],
+      "step_overrides": {},
+      "updated_at_ms": 1798135200000
+    }
+  }
+}

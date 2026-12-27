@@ -1,0 +1,93 @@
+{
+  "schema_version": "1.5",
+  "id": "automationexercise",
+  "kind": "service_action",
+  "name": "AutomationExercise (Веб-магазин)",
+  "icon": "🛒",
+  "category": "web",
+  "package": "com.android.chrome",
+  "description": "Модульный JSON-блок интернет-магазина automationexercise.com (вход, выход, регистрация, проверка сессии) с проверкой редактируемости полей Gboard.",
+  "default_fault_policy": "stop_on_error",
+  "actions": [
+    {
+      "id": "login",
+      "intent": "login",
+      "name": "Вход в аккаунт",
+      "description": "Авторизация на automationexercise.com с развилкой активной сессии, физическим вводом по Gboard и проверкой входа.",
+      "supports_ai_branch": true,
+      "supports_session_policy": true,
+      "default_session_policy": "relogin",
+      "parameters": [
+        {
+          "key": "email",
+          "label_ru": "Email аккаунта",
+          "default_value": "phonefarm.verified.20261220@mailinator.com"
+        },
+        {
+          "key": "password",
+          "label_ru": "Пароль",
+          "default_value": "PfLive!Pass2026",
+          "secret": true
+        },
+        {
+          "key": "login_url",
+          "label_ru": "URL страницы входа",
+          "default_value": "https://automationexercise.com/login"
+        }
+      ],
+      "verification": {
+        "kind": "deterministic_and_ai",
+        "goal_ru": "Подтвердить активную авторизацию аккаунта (наличие Logged in as / Logout)."
+      }
+    },
+    {
+      "id": "logout",
+      "intent": "logout",
+      "name": "Выход из аккаунта",
+      "description": "Корректный выход из активной сессии с возвратом на форму входа.",
+      "supports_ai_branch": false,
+      "supports_session_policy": false,
+      "default_session_policy": "relogin",
+      "parameters": [
+        {
+          "key": "logout_url",
+          "label_ru": "URL выхода",
+          "default_value": "https://automationexercise.com/logout"
+        }
+      ]
+    },
+    {
+      "id": "register",
+      "intent": "register",
+      "name": "Регистрация нового аккаунта",
+      "description": "Полная регистрация нового профиля на automationexercise.com с проверкой входа.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "relogin",
+      "parameters": [
+        {"key": "account_name", "label_ru": "Отображаемое имя", "default_value": "KArtem Scratch"},
+        {"key": "email", "label_ru": "Email регистрации", "default_value": "phonefarm.scratch.20261223@mailinator.com"},
+        {"key": "password", "label_ru": "Пароль", "default_value": "PfLive!Pass2026", "secret": true},
+        {"key": "first_name", "label_ru": "Имя", "default_value": "KArtem"},
+        {"key": "last_name", "label_ru": "Фамилия", "default_value": "PhoneFarm"},
+        {"key": "address", "label_ru": "Адрес", "default_value": "100 Pixel Street"},
+        {"key": "state", "label_ru": "Регион / Штат", "default_value": "California"},
+        {"key": "city", "label_ru": "Город", "default_value": "San Jose"},
+        {"key": "zipcode", "label_ru": "Почтовый индекс", "default_value": "95113"},
+        {"key": "mobile_number", "label_ru": "Мобильный телефон", "default_value": "+14085550199"}
+      ]
+    },
+    {
+      "id": "verify_session",
+      "intent": "verify",
+      "name": "Проверка активной сессии",
+      "description": "Проверяет, что вход в профиль выполнен.",
+      "supports_ai_branch": false,
+      "supports_session_policy": false,
+      "default_session_policy": "relogin",
+      "parameters": [
+        {"key": "expected_text", "label_ru": "Проверочный текст", "default_value": "Logged in as"}
+      ]
+    }
+  ]
+}

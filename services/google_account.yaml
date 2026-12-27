@@ -1,0 +1,24 @@
+id: "google_account"
+name: "Google Аккаунт (accounts.google.com)"
+icon: "🔐"
+category: "web"
+package: "com.android.chrome"
+description: "Авторизация в Google Аккаунт через мобильный Chrome с развилкой CAPTCHA / Пароль и безопасной паузой оператора на 2FA (HITL)."
+actions:
+  - id: "login"
+    intent: "login"
+    name: "Вход в Google + развилка CAPTCHA / 2FA"
+    description: "Ввод логина Google по кнопкам Gboard, развилка «Поле пароля или CAPTCHA (пауза человека)», ввод пароля и пауза на 2FA."
+    supports_ai_branch: true
+    supports_session_policy: false
+    parameters:
+      - key: "google_email"
+        label_ru: "Email / Логин Google"
+        default_value: "ZiA@caminosdejubilacion.com"
+      - key: "google_password"
+        label_ru: "Пароль Google"
+        default_value: "ВведитеПарольВДашборде"
+        secret: true
+      - key: "google_login_url"
+        label_ru: "URL входа Google"
+        default_value: "https://accounts.google.com/AddSession?hl=ru"

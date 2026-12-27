@@ -1,0 +1,156 @@
+schema_version: '1.4'
+id: blueprint_google_russian_search
+name: '3. Сборка: Поиск в Google на русском (UTF-8 + Gboard + AI)'
+description: 'Живой поиск в мобильном Chrome через проводной USB-интернет (eth9):
+  развилка Cookie, физический набор русского запроса по клавишам Gboard, AI-проверка
+  и просмотр результатов.'
+variables:
+  query: Привет PhoneFarm автоматизация смартфонов
+human_profile:
+  reading_pause_ms:
+  - 260
+  - 540
+  typing_wpm_range:
+  - 64
+  - 86
+  tap_gaussian_sigma: 0.16
+  swipe_curvature:
+  - 0.06
+  - 0.14
+blocks:
+- block_id: b1_google_search
+  kind: service_action
+  title: ''
+  service_id: google_search
+  action_id: search
+  session_policy: relogin
+  fault_policy: stop_on_error
+  ai_enabled: true
+  params:
+    query: Привет PhoneFarm автоматизация смартфонов
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __next__
+  atomic_action: human_tap
+steps:
+- title: Открыть Google.com в Chrome
+  block_id: b1_google_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  fault_policy: stop_on_error
+  service_domain: google.com
+  id: b1_google_search__open_google_search
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: https://www.google.com/?hl=ru
+- title: 'Развилка: Показан баннер Cookie Google?'
+  block_id: b1_google_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  fault_policy: stop_on_error
+  service_domain: google.com
+  id: b1_google_search__branch_cookie_consent
+  action: branch_on_element
+  timeout_ms: 2000
+  cases:
+  - label: Баннер Cookie -> Принять
+    selector:
+      any_of:
+      - text_contains: Принять все
+      - text_contains: Accept all
+    goto: b1_google_search__tap_accept_google_cookies
+  default_goto: b1_google_search__type_query
+  default_label: Сразу к строке поиска
+- title: Нажать «Принять все»
+  block_id: b1_google_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  fault_policy: stop_on_error
+  service_domain: google.com
+  id: b1_google_search__tap_accept_google_cookies
+  action: human_tap
+  branch_only: true
+  next_step_id: b1_google_search__type_query
+  timeout_ms: 5000
+  selector:
+    any_of:
+    - text_contains: Принять все
+    - text_contains: Accept all
+- title: Набрать поисковый запрос по Gboard
+  block_id: b1_google_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  fault_policy: stop_on_error
+  service_domain: google.com
+  id: b1_google_search__type_query
+  action: human_type
+  timeout_ms: 14000
+  selector:
+    any_of:
+    - class_name: android.widget.EditText
+    - text_contains: Поиск
+    - content_desc: Поиск
+    - content_desc: Search
+  text: '{{query}}'
+- title: Нажать Поиск / Enter на Gboard
+  block_id: b1_google_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  fault_policy: stop_on_error
+  service_domain: google.com
+  id: b1_google_search__press_search_enter
+  action: press_key
+  key: enter
+- title: '🤖 AI-Развилка: Проверка поисковой выдачи'
+  block_id: b1_google_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  fault_policy: stop_on_error
+  service_domain: google.com
+  id: b1_google_search__ai_verify_serp
+  action: ai_branch
+  goal: 'Проверь экран Google после отправки запроса: если открыта поисковая выдача
+    с результатами — выбери results_ready; если нужно прокрутить страницу — выбери
+    scroll_more.'
+  branches:
+    results_ready: b1_google_search__scroll_results
+    scroll_more: b1_google_search__scroll_results
+  branch_labels:
+    results_ready: '🤖 AI: Выдача загружена'
+    scroll_more: '🤖 AI: Прокрутить выдачу'
+  fallback_goto: b1_google_search__scroll_results
+  fallback_label: 🛡️ Без AI -> Прокрутка выдачи
+- title: Плавный просмотр результатов (Безье)
+  block_id: b1_google_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  fault_policy: stop_on_error
+  service_domain: google.com
+  id: b1_google_search__scroll_results
+  action: human_swipe
+  direction: up
+  distance_ratio: 0.42
+- title: Проверить наличие результатов поиска
+  block_id: b1_google_search
+  block_title: 🔎 Google Поиск (google.com) • Поиск запроса в Google
+  service_id: google_search
+  fault_policy: stop_on_error
+  service_domain: google.com
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Проверить корректность поисковой выдачи Google по запросу {{query}}
+  id: b1_google_search__verify_results
+  action: assert_element
+  timeout_ms: 15000
+  selector:
+    any_of:
+    - text_contains: '{{query}}'
+    - resource_id: rso
+    - resource_id: center_col
+    - text_contains: Результаты
+    - text_contains: Все
+    - text_contains: Картинки
+    - class_name: android.widget.EditText

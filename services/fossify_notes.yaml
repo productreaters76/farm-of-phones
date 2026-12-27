@@ -1,0 +1,17 @@
+id: "fossify_notes"
+name: "Fossify Notes (Нативное APK)"
+icon: "📝"
+category: "app"
+package: "org.fossify.notes"
+description: "Нативное Android-приложение заметок из ./apps/fossify-notes.apk для демонстрации автоустановки APK, русского ввода Gboard и Long Press."
+actions:
+  - id: "create_note"
+    intent: "app_task"
+    name: "Установить APK и набрать заметку"
+    description: "Проверяет/устанавливает fossify-notes.apk, очищает состояние, физически набирает русский текст со спецсимволами по Gboard и удерживает заметку."
+    supports_ai_branch: false
+    supports_session_policy: false
+    parameters:
+      - key: "note_text"
+        label_ru: "Текст заметки (RU + EN + символы)"
+        default_value: "Привет, PhoneFarm! Заметка №1 (UTF-8 & тест !@#$%?)"

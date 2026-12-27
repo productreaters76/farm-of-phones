@@ -1,0 +1,26 @@
+id: "google_recaptcha_demo"
+name: "Google Форма с CAPTCHA (HITL)"
+icon: "🛡️"
+category: "web"
+package: "com.android.chrome"
+description: "Официальный стенд Google reCAPTCHA с гарантированным вызовом капчи для показа эскалации Человеку-оператору (HITL)."
+actions:
+  - id: "captcha_form_hitl"
+    intent: "captcha_hitl"
+    name: "Заполнить форму + пауза на CAPTCHA"
+    description: "Открывает форму Google, заполняет текстовые поля по клавишам Gboard, скрывает клавиатуру и передает управление человеку-оператору для ручного прохождения CAPTCHA."
+    supports_ai_branch: false
+    supports_session_policy: false
+    parameters:
+      - key: "demo_input_text"
+        label_ru: "Поле First Name"
+        default_value: "PhoneFarm Pixel 10a"
+      - key: "demo_last_name"
+        label_ru: "Поле Last Name"
+        default_value: "Operator HITL"
+      - key: "demo_email"
+        label_ru: "Поле Email"
+        default_value: "hitl.demo@phonefarm.local"
+      - key: "form_url"
+        label_ru: "URL формы с CAPTCHA"
+        default_value: "https://www.google.com/recaptcha/api2/demo"

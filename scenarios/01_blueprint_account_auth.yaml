@@ -1,0 +1,246 @@
+schema_version: '1.4'
+id: blueprint_account_auth
+name: '1. Сборка: Вход в аккаунт на сайте (Ветвление сессии + AI + Gboard)'
+description: 'Умный вход на automationexercise.com: автоматически определяет активную
+  сессию (AI-развилка + UI-проверка включая редирект на каталог), выходит из старого
+  аккаунта, вводит логин и пароль реальными нажатиями /dev/uinput по Gboard и подтверждает
+  вход.'
+variables:
+  email: phonefarm.verified.20261220@mailinator.com
+  password: PfLive!Pass2026
+  login_url: https://automationexercise.com/login
+  logout_url: https://automationexercise.com/logout
+human_profile:
+  reading_pause_ms:
+  - 260
+  - 540
+  typing_wpm_range:
+  - 64
+  - 86
+  tap_gaussian_sigma: 0.16
+  swipe_curvature:
+  - 0.06
+  - 0.14
+blocks:
+- block_id: b1_site_login
+  kind: service_action
+  title: ''
+  service_id: automationexercise
+  action_id: login
+  session_policy: relogin
+  fault_policy: stop_on_error
+  ai_enabled: true
+  params:
+    email: phonefarm.verified.20261220@mailinator.com
+    password: PfLive!Pass2026
+    login_url: https://automationexercise.com/login
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+steps:
+- title: Открыть страницу входа
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__open_login
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{login_url}}'
+- title: Дождаться загрузки сайта
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__wait_site_ready
+  action: wait_for_element
+  timeout_ms: 18000
+  selector:
+    any_of:
+    - text_contains: Automation Exercise
+    - content_desc: Website for automation practice
+    - text_contains: Logged in as
+    - text_contains: Logout
+    - text_contains: Login to your account
+    - resource_id: slider
+    - text_contains: CATEGORY
+- title: Закрыть баннер Cookie (если есть)
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__accept_cookies
+  action: human_tap
+  optional: true
+  timeout_ms: 2200
+  selector:
+    any_of:
+    - text: Consent
+    - content_desc: Consent
+    - text_contains: Accept
+- title: '🤖 AI-Развилка: Проверка активной сессии'
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__ai_route_session
+  action: ai_branch
+  goal: 'Определи состояние экрана после открытия {{login_url}}: если пользователь
+    УЖЕ вошел в аккаунт (видна кнопка Logout, надпись Logged in as, либо вместо формы
+    Login to your account произошел редирект на главную страницу с каталогом товаров)
+    — выбери active_session; если на экране открыта страница входа (заголовок Signup
+    / Login или поля Email / Password) — выбери login_form.'
+  branches:
+    active_session: b1_site_login__logout_active_session
+    login_form: b1_site_login__scroll_to_login
+  branch_labels:
+    active_session: '🤖 AI: Сессия активна -> Выйти и войти заново'
+    login_form: '🤖 AI: Форма входа открыта'
+  fallback_goto: b1_site_login__check_active_session
+  fallback_label: 🛡️ Резерв без AI -> Проверка UI
+- title: 'Развилка: Уже выполнен вход в аккаунт?'
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__check_active_session
+  action: branch_on_element
+  timeout_ms: 1800
+  cases:
+  - label: Сессия активна -> Выйти и войти заново
+    selector:
+      any_of:
+      - text_contains: Logout
+      - content_desc: Logout
+      - text_contains: Logged in as
+      - resource_id: slider
+    goto: b1_site_login__logout_active_session
+  default_goto: b1_site_login__scroll_to_login
+  default_label: Сессии нет -> К форме входа
+- title: Выход из прошлой сессии (/logout)
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__logout_active_session
+  action: launch_app
+  branch_only: true
+  next_step_id: b1_site_login__wait_login_after_logout
+  package: com.android.chrome
+  screen_hint: '{{logout_url}}'
+- title: Дождаться формы входа после выхода
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__wait_login_after_logout
+  action: wait_for_element
+  branch_only: true
+  next_step_id: b1_site_login__scroll_to_login
+  timeout_ms: 15000
+  selector:
+    any_of:
+    - text_contains: Signup / Login
+    - text_contains: Login to your account
+    - resource_id: login-email
+- title: Прокрутить к кнопке Login
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__scroll_to_login
+  action: scroll_to_element
+  direction: up
+  max_swipes: 5
+  distance_ratio: 0.36
+  selector:
+    any_of:
+    - class_name: android.widget.Button
+      text: Login
+    - resource_id: login-button
+- title: Ввести Email по кнопкам Gboard
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__type_email
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of:
+    - resource_id: login-email
+    - class_name: android.widget.EditText
+      content_desc: Email Address
+  text: '{{email}}'
+  post_check:
+    require_editable: true
+- title: Ввести Пароль по кнопкам Gboard
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__type_password
+  action: human_type
+  timeout_ms: 10000
+  selector:
+    any_of:
+    - resource_id: login-password
+    - class_name: android.widget.EditText
+      content_desc: Password
+  text: '{{password}}'
+  post_check:
+    require_editable: true
+- title: Скрыть клавиатуру Gboard
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__hide_keyboard
+  action: press_key
+  key: back
+- title: Нажать кнопку Login
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  id: b1_site_login__tap_login
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of:
+    - class_name: android.widget.Button
+      text: Login
+    - resource_id: login-button
+- title: Проверить успешный вход в аккаунт
+  block_id: b1_site_login
+  block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
+  service_id: automationexercise
+  fault_policy: stop_on_error
+  service_domain: automationexercise.com
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Подтвердить вход в аккаунт на automationexercise.com (Logged in as /
+      Logout)
+  id: b1_site_login__verify_logged_in
+  action: assert_element
+  timeout_ms: 18000
+  selector:
+    any_of:
+    - text_contains: Logged in as
+    - text_contains: Logout

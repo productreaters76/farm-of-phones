@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.5",
+  "id": "condition_branch",
+  "kind": "condition_branch",
+  "name": "Условие / Развилка САР",
+  "icon": "🟠",
+  "category": "system",
+  "package": "",
+  "description": "Декларативный JSON-модуль проверки условия на экране (текст, отсутствие текста, resource_id, package, OCR, смысловая проверка AI).",
+  "default_fault_policy": "stop_on_error",
+  "actions": []
+}

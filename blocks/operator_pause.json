@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.5",
+  "id": "operator_pause",
+  "kind": "operator_pause",
+  "name": "Пауза Оператора (HITL Уровень 3)",
+  "icon": "👤",
+  "category": "system",
+  "package": "",
+  "description": "Декларативный JSON-модуль штатной передачи управления человеку-оператору (Уровень 3 САР: ручное прохождение CAPTCHA, 2FA или проверка экрана).",
+  "default_fault_policy": "stop_on_error",
+  "actions": []
+}

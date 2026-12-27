@@ -1,0 +1,166 @@
+schema_version: '1.4'
+id: blueprint_apk_notes_and_settings
+name: '4. Сборка: Приложение APK (Fossify Notes) + Настройки Android'
+description: 'Композитная сборка из 2 сервисных Scratch-блоков подряд: автоустановка
+  APK Fossify Notes с русским текстом и спецсимволами по Gboard + переход в раздел
+  «О телефоне» в системных Настройках.'
+variables:
+  note_text: Привет, PhoneFarm! Заметка №1 (UTF-8 & тест !@#$%?)
+  section_title: About phone
+  expected_text: Pixel 10a
+human_profile:
+  reading_pause_ms:
+  - 260
+  - 540
+  typing_wpm_range:
+  - 64
+  - 86
+  tap_gaussian_sigma: 0.16
+  swipe_curvature:
+  - 0.06
+  - 0.14
+blocks:
+- block_id: b1_notes_apk
+  kind: service_action
+  title: ''
+  service_id: fossify_notes
+  action_id: create_note
+  session_policy: relogin
+  fault_policy: stop_on_error
+  ai_enabled: false
+  params:
+    note_text: Привет, PhoneFarm! Заметка №1 (UTF-8 & тест !@#$%?)
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __next__
+  atomic_action: human_tap
+- block_id: b2_android_settings
+  kind: service_action
+  title: ''
+  service_id: android_settings
+  action_id: navigate_section
+  session_policy: relogin
+  fault_policy: stop_on_error
+  ai_enabled: false
+  params:
+    section_title: About phone
+    expected_text: Pixel 10a
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __next__
+  atomic_action: human_tap
+steps:
+- title: Проверить / Установить fossify-notes.apk
+  block_id: b1_notes_apk
+  block_title: 📝 Fossify Notes (APK Заметки) • Создать и проверить заметку
+  service_id: fossify_notes
+  fault_policy: stop_on_error
+  id: b1_notes_apk__ensure_apk
+  action: ensure_app
+  package: org.fossify.notes
+  apk_file: fossify-notes.apk
+  grant_permissions: true
+- title: Чистый сброс приложения заметок
+  block_id: b1_notes_apk
+  block_title: 📝 Fossify Notes (APK Заметки) • Создать и проверить заметку
+  service_id: fossify_notes
+  fault_policy: stop_on_error
+  id: b1_notes_apk__reset_notes
+  action: stop_app
+  package: org.fossify.notes
+  clear_data: true
+- title: Запустить Fossify Notes
+  block_id: b1_notes_apk
+  block_title: 📝 Fossify Notes (APK Заметки) • Создать и проверить заметку
+  service_id: fossify_notes
+  fault_policy: stop_on_error
+  id: b1_notes_apk__launch_notes
+  action: launch_app
+  package: org.fossify.notes
+- title: Набрать текст заметки по кнопкам Gboard (RU/EN)
+  block_id: b1_notes_apk
+  block_title: 📝 Fossify Notes (APK Заметки) • Создать и проверить заметку
+  service_id: fossify_notes
+  fault_policy: stop_on_error
+  id: b1_notes_apk__type_note
+  action: human_type
+  timeout_ms: 14000
+  selector:
+    class_name: android.widget.EditText
+  text: '{{note_text}}'
+  post_check:
+    require_editable: true
+- title: Проверить набранный текст в заметке
+  block_id: b1_notes_apk
+  block_title: 📝 Fossify Notes (APK Заметки) • Создать и проверить заметку
+  service_id: fossify_notes
+  fault_policy: stop_on_error
+  id: b1_notes_apk__verify_note
+  action: assert_element
+  timeout_ms: 8000
+  selector:
+    text_contains: '{{note_text}}'
+- title: Долгое удержание заметки (/dev/uinput)
+  block_id: b1_notes_apk
+  block_title: 📝 Fossify Notes (APK Заметки) • Создать и проверить заметку
+  service_id: fossify_notes
+  fault_policy: stop_on_error
+  block_verification:
+    kind: deterministic
+    goal_ru: Подтвердить создание и сохранение текста заметки в Fossify Notes
+  id: b1_notes_apk__long_press_note
+  action: human_long_press
+  duration_ms: 750
+  next_step_id: b2_android_settings__stop_settings
+  selector:
+    text_contains: '{{note_text}}'
+- title: Сбросить Настройки к началу списка
+  block_id: b2_android_settings
+  block_title: ⚙️ Настройки Android (Система) • Открыть раздел Настроек прокруткой
+  service_id: android_settings
+  fault_policy: stop_on_error
+  id: b2_android_settings__stop_settings
+  action: stop_app
+  package: com.android.settings
+- title: Открыть системные Настройки Android
+  block_id: b2_android_settings
+  block_title: ⚙️ Настройки Android (Система) • Открыть раздел Настроек прокруткой
+  service_id: android_settings
+  fault_policy: stop_on_error
+  id: b2_android_settings__launch_settings
+  action: launch_app
+  package: com.android.settings
+- title: Прокрутить и открыть выбранный раздел
+  block_id: b2_android_settings
+  block_title: ⚙️ Настройки Android (Система) • Открыть раздел Настроек прокруткой
+  service_id: android_settings
+  fault_policy: stop_on_error
+  id: b2_android_settings__scroll_and_tap
+  action: scroll_to_element
+  direction: up
+  max_swipes: 6
+  distance_ratio: 0.48
+  tap_when_found: true
+  selector:
+    any_of:
+    - text_contains: '{{section_title}}'
+    - text_contains: О телефоне
+- title: Проверить открытый экран раздела
+  block_id: b2_android_settings
+  block_title: ⚙️ Настройки Android (Система) • Открыть раздел Настроек прокруткой
+  service_id: android_settings
+  fault_policy: stop_on_error
+  block_verification:
+    kind: deterministic
+    goal_ru: Подтвердить открытие целевого раздела системных Настроек
+  id: b2_android_settings__verify_section
+  action: assert_element
+  timeout_ms: 8000
+  selector:
+    text_contains: '{{expected_text}}'

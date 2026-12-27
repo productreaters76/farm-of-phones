@@ -1,0 +1,678 @@
+schema_version: '1.4'
+id: blueprint_adaptive_multi_service_login
+name: '5. Сборка: Адаптивный вход на сервисы (САР: Google -> Яндекс -> Proton -> Магазин)'
+description: 'Единый адаптивный конвейер САР: последовательно проходит google.com,
+  ya.ru, account.proton.me в безопасном режиме и выполняет полный вход на automationexercise.com
+  из единой БД сущностей EntityVaultDB с изоляцией сбоев.'
+variables:
+  b1_google_probe__login_url: https://accounts.google.com/AddSession?hl=ru
+  b1_google_probe__login: zia.probe@gmail.com
+  b1_google_probe__password: ''
+  b2_yandex_probe__login_url: https://passport.yandex.ru/auth
+  b2_yandex_probe__login: zia.probe@yandex.ru
+  b2_yandex_probe__password: ''
+  b3_proton_probe__login_url: https://account.proton.me/login
+  b3_proton_probe__login: zia.probe@proton.me
+  b3_proton_probe__password: ''
+  b4_shop_vault_login__login_url: https://automationexercise.com/login
+  b4_shop_vault_login__login: ''
+  b4_shop_vault_login__password: ''
+human_profile:
+  reading_pause_ms:
+  - 260
+  - 540
+  typing_wpm_range:
+  - 64
+  - 86
+  tap_gaussian_sigma: 0.16
+  swipe_curvature:
+  - 0.06
+  - 0.14
+blocks:
+- block_id: b1_google_probe
+  kind: service_action
+  title: ''
+  service_id: adaptive_web_login
+  action_id: adaptive_login
+  session_policy: relogin
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    login_url: https://accounts.google.com/AddSession?hl=ru
+    auth_mode: safe_adaptive_probe
+    login: zia.probe@gmail.com
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+- block_id: b2_yandex_probe
+  kind: service_action
+  title: ''
+  service_id: adaptive_web_login
+  action_id: adaptive_login
+  session_policy: relogin
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    login_url: https://passport.yandex.ru/auth
+    auth_mode: safe_adaptive_probe
+    login: zia.probe@yandex.ru
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+- block_id: b3_proton_probe
+  kind: service_action
+  title: ''
+  service_id: adaptive_web_login
+  action_id: adaptive_login
+  session_policy: relogin
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    login_url: https://account.proton.me/login
+    auth_mode: safe_adaptive_probe
+    login: zia.probe@proton.me
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+- block_id: b4_shop_vault_login
+  kind: service_action
+  title: ''
+  service_id: adaptive_web_login
+  action_id: adaptive_login
+  session_policy: relogin
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    login_url: https://automationexercise.com/login
+    auth_mode: full_or_ask_operator
+    login: ''
+    password: ''
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+steps:
+- title: Открыть сервис google.com
+  block_id: b1_google_probe
+  block_title: 🌐 Адаптивный вход (google.com)
+  service_id: adaptive_web_login
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_probe__open_login
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{b1_google_probe__login_url}}'
+- title: Развилка экрана google.com
+  block_id: b1_google_probe
+  block_title: 🌐 Адаптивный вход (google.com)
+  service_id: adaptive_web_login
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_probe__branch_entry
+  action: branch_on_element
+  timeout_ms: 3800
+  cases:
+  - label: Поле логина уже открыто
+    selector:
+      any_of: &id002
+      - resource_id: identifierId
+      - class_name: android.widget.EditText
+        content_desc: Телефон или адрес эл. почты
+      - class_name: android.widget.EditText
+        content_desc: Email or phone
+      - class_name: android.widget.EditText
+    goto: b1_google_probe__type_login
+  - label: Перейти к форме входа («Войти / Sign in»)
+    selector:
+      any_of: &id001
+      - text: Войти
+      - text: Sign in
+      - content_desc: Войти
+      - content_desc: Sign in
+    goto: b1_google_probe__tap_entry_login
+  default_goto: b1_google_probe__wait_login_input
+  default_label: Ожидание поля логина
+- title: Нажать кнопку перехода ко входу
+  block_id: b1_google_probe
+  block_title: 🌐 Адаптивный вход (google.com)
+  service_id: adaptive_web_login
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_probe__tap_entry_login
+  action: human_tap
+  branch_only: true
+  next_step_id: b1_google_probe__wait_login_input
+  timeout_ms: 6000
+  selector:
+    any_of: *id001
+- title: Дождаться поля логина (google.com)
+  block_id: b1_google_probe
+  block_title: 🌐 Адаптивный вход (google.com)
+  service_id: adaptive_web_login
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_probe__wait_login_input
+  action: wait_for_element
+  timeout_ms: 14000
+  selector:
+    any_of: *id002
+- title: Ввести логин по кнопкам Gboard
+  block_id: b1_google_probe
+  block_title: 🌐 Адаптивный вход (google.com)
+  service_id: adaptive_web_login
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_probe__type_login
+  action: human_type
+  timeout_ms: 12000
+  selector:
+    any_of: *id002
+  text: '{{b1_google_probe__login}}'
+  post_check:
+    require_editable: true
+- title: Скрыть клавиатуру Gboard
+  block_id: b1_google_probe
+  block_title: 🌐 Адаптивный вход (google.com)
+  service_id: adaptive_web_login
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_probe__hide_kbd_login
+  action: press_key
+  key: back
+- title: Нажать «Далее / Войти» к следующему шагу
+  block_id: b1_google_probe
+  block_title: 🌐 Адаптивный вход (google.com)
+  service_id: adaptive_web_login
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_probe__tap_next
+  action: human_tap
+  optional: true
+  timeout_ms: 5000
+  selector:
+    any_of:
+    - resource_id: identifierNext
+    - class_name: android.widget.Button
+      text_contains: Далее
+    - class_name: android.widget.Button
+      text_contains: Next
+    - text: Далее
+    - text: Next
+- title: Проверить этап авторизации (google.com)
+  block_id: b1_google_probe
+  block_title: 🌐 Адаптивный вход (google.com)
+  service_id: adaptive_web_login
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: 'Безопасный адаптивный тест входа (google.com, URL https://accounts.google.com/AddSession?hl=ru):
+      подтвердить, что открыта форма авторизации этого сервиса (включая единый SSO
+      вроде Google Accounts / Yandex ID / Proton) и форма приняла тестовый логин либо
+      перешла к шагу пароля/проверки'
+  id: b1_google_probe__verify_probe_stage
+  action: assert_element
+  timeout_ms: 12000
+  next_step_id: b2_yandex_probe__open_login
+  selector:
+    any_of:
+    - resource_id: Passwd
+    - text_contains: Введите пароль
+    - text_contains: Enter your password
+    - content_desc: Введите пароль
+    - content_desc: Enter your password
+    - text_contains: Пароль
+    - text_contains: Password
+    - text_contains: Код
+    - text_contains: Подтвердите
+    - text_contains: Verify
+    - text_contains: Не удалось
+    - text_contains: Couldn't find
+    - text_contains: Такого аккаунта
+    - text_contains: Создать
+    - class_name: android.widget.EditText
+- title: Открыть сервис ya.ru
+  block_id: b2_yandex_probe
+  block_title: 🌐 Адаптивный вход (ya.ru)
+  service_id: adaptive_web_login
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_probe__open_login
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{b2_yandex_probe__login_url}}'
+- title: Развилка экрана ya.ru
+  block_id: b2_yandex_probe
+  block_title: 🌐 Адаптивный вход (ya.ru)
+  service_id: adaptive_web_login
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_probe__branch_entry
+  action: branch_on_element
+  timeout_ms: 3800
+  cases:
+  - label: Поле логина уже открыто
+    selector:
+      any_of: &id004
+      - resource_id: passp-field-login
+      - resource_id: passp-field-phone
+      - class_name: android.widget.EditText
+        text_contains: Логин
+      - class_name: android.widget.EditText
+        text_contains: Телефон
+      - class_name: android.widget.EditText
+    goto: b2_yandex_probe__type_login
+  - label: Перейти к форме входа («Войти / Sign in»)
+    selector:
+      any_of: &id003
+      - text: Войти
+      - content_desc: Войти
+    goto: b2_yandex_probe__tap_entry_login
+  default_goto: b2_yandex_probe__wait_login_input
+  default_label: Ожидание поля логина
+- title: Нажать кнопку перехода ко входу
+  block_id: b2_yandex_probe
+  block_title: 🌐 Адаптивный вход (ya.ru)
+  service_id: adaptive_web_login
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_probe__tap_entry_login
+  action: human_tap
+  branch_only: true
+  next_step_id: b2_yandex_probe__wait_login_input
+  timeout_ms: 6000
+  selector:
+    any_of: *id003
+- title: Дождаться поля логина (ya.ru)
+  block_id: b2_yandex_probe
+  block_title: 🌐 Адаптивный вход (ya.ru)
+  service_id: adaptive_web_login
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_probe__wait_login_input
+  action: wait_for_element
+  timeout_ms: 14000
+  selector:
+    any_of: *id004
+- title: Ввести логин по кнопкам Gboard
+  block_id: b2_yandex_probe
+  block_title: 🌐 Адаптивный вход (ya.ru)
+  service_id: adaptive_web_login
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_probe__type_login
+  action: human_type
+  timeout_ms: 12000
+  selector:
+    any_of: *id004
+  text: '{{b2_yandex_probe__login}}'
+  post_check:
+    require_editable: true
+- title: Скрыть клавиатуру Gboard
+  block_id: b2_yandex_probe
+  block_title: 🌐 Адаптивный вход (ya.ru)
+  service_id: adaptive_web_login
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_probe__hide_kbd_login
+  action: press_key
+  key: back
+- title: Нажать «Далее / Войти» к следующему шагу
+  block_id: b2_yandex_probe
+  block_title: 🌐 Адаптивный вход (ya.ru)
+  service_id: adaptive_web_login
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_probe__tap_next
+  action: human_tap
+  optional: true
+  timeout_ms: 5000
+  selector:
+    any_of:
+    - resource_id: passp:sign-in
+    - class_name: android.widget.Button
+      text_contains: Войти
+    - class_name: android.widget.Button
+      text_contains: Далее
+    - class_name: android.widget.Button
+      text_contains: Продолжить
+    - text: Войти
+    - text: Далее
+- title: Проверить этап авторизации (ya.ru)
+  block_id: b2_yandex_probe
+  block_title: 🌐 Адаптивный вход (ya.ru)
+  service_id: adaptive_web_login
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: 'Безопасный адаптивный тест входа (ya.ru, URL https://passport.yandex.ru/auth):
+      подтвердить, что открыта форма авторизации этого сервиса (включая единый SSO
+      вроде Google Accounts / Yandex ID / Proton) и форма приняла тестовый логин либо
+      перешла к шагу пароля/проверки'
+  id: b2_yandex_probe__verify_probe_stage
+  action: assert_element
+  timeout_ms: 12000
+  next_step_id: b3_proton_probe__open_login
+  selector:
+    any_of:
+    - resource_id: passp-field-passwd
+    - text_contains: Введите пароль
+    - content_desc: Введите пароль
+    - text_contains: Код
+    - text_contains: Пароль
+    - text_contains: Password
+    - text_contains: Код
+    - text_contains: Подтвердите
+    - text_contains: Verify
+    - text_contains: Не удалось
+    - text_contains: Couldn't find
+    - text_contains: Такого аккаунта
+    - text_contains: Создать
+    - class_name: android.widget.EditText
+- title: Открыть сервис proton.me
+  block_id: b3_proton_probe
+  block_title: 🌐 Адаптивный вход (proton.me)
+  service_id: adaptive_web_login
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_probe__open_login
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{b3_proton_probe__login_url}}'
+- title: Развилка экрана proton.me
+  block_id: b3_proton_probe
+  block_title: 🌐 Адаптивный вход (proton.me)
+  service_id: adaptive_web_login
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_probe__branch_entry
+  action: branch_on_element
+  timeout_ms: 3800
+  cases:
+  - label: Поле логина уже открыто
+    selector:
+      any_of: &id006
+      - resource_id: username
+      - class_name: android.widget.EditText
+        content_desc: Email or username
+      - class_name: android.widget.EditText
+        text_contains: Email
+      - class_name: android.widget.EditText
+    goto: b3_proton_probe__type_login
+  - label: Перейти к форме входа («Войти / Sign in»)
+    selector:
+      any_of: &id005
+      - text: Sign in
+      - text: Войти
+    goto: b3_proton_probe__tap_entry_login
+  default_goto: b3_proton_probe__wait_login_input
+  default_label: Ожидание поля логина
+- title: Нажать кнопку перехода ко входу
+  block_id: b3_proton_probe
+  block_title: 🌐 Адаптивный вход (proton.me)
+  service_id: adaptive_web_login
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_probe__tap_entry_login
+  action: human_tap
+  branch_only: true
+  next_step_id: b3_proton_probe__wait_login_input
+  timeout_ms: 6000
+  selector:
+    any_of: *id005
+- title: Дождаться поля логина (proton.me)
+  block_id: b3_proton_probe
+  block_title: 🌐 Адаптивный вход (proton.me)
+  service_id: adaptive_web_login
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_probe__wait_login_input
+  action: wait_for_element
+  timeout_ms: 14000
+  selector:
+    any_of: *id006
+- title: Ввести логин по кнопкам Gboard
+  block_id: b3_proton_probe
+  block_title: 🌐 Адаптивный вход (proton.me)
+  service_id: adaptive_web_login
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_probe__type_login
+  action: human_type
+  timeout_ms: 12000
+  selector:
+    any_of: *id006
+  text: '{{b3_proton_probe__login}}'
+  post_check:
+    require_editable: true
+- title: Скрыть клавиатуру Gboard
+  block_id: b3_proton_probe
+  block_title: 🌐 Адаптивный вход (proton.me)
+  service_id: adaptive_web_login
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_probe__hide_kbd_login
+  action: press_key
+  key: back
+- title: Проверить этап авторизации (proton.me)
+  block_id: b3_proton_probe
+  block_title: 🌐 Адаптивный вход (proton.me)
+  service_id: adaptive_web_login
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: 'Безопасный адаптивный тест входа (proton.me, URL https://account.proton.me/login):
+      подтвердить, что открыта форма авторизации этого сервиса (включая единый SSO
+      вроде Google Accounts / Yandex ID / Proton) и форма приняла тестовый логин либо
+      перешла к шагу пароля/проверки'
+  id: b3_proton_probe__verify_probe_stage
+  action: assert_element
+  timeout_ms: 12000
+  next_step_id: b4_shop_vault_login__open_login
+  selector:
+    any_of:
+    - resource_id: password
+    - class_name: android.widget.EditText
+      content_desc: Password
+    - text_contains: Password
+    - text_contains: Пароль
+    - class_name: android.widget.Button
+      text_contains: Sign in
+    - class_name: android.widget.Button
+      text_contains: Войти
+- title: Открыть сервис automationexercise.com
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__open_login
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{b4_shop_vault_login__login_url}}'
+  credential_binding:
+    service_domain: automationexercise.com
+    login_url: https://automationexercise.com/login
+    login_var: b4_shop_vault_login__login
+    password_var: b4_shop_vault_login__password
+    require_login: true
+    require_password: true
+- title: Развилка экрана automationexercise.com
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__branch_entry
+  action: branch_on_element
+  timeout_ms: 3800
+  cases:
+  - label: Сессия уже активна -> Выйти и перезайти
+    selector:
+      any_of: &id010
+      - text_contains: Logged in as
+      - text_contains: Logout
+    goto: b4_shop_vault_login__tap_logout
+  - label: Поле логина уже открыто
+    selector:
+      any_of: &id008
+      - resource_id: login-email
+      - class_name: android.widget.EditText
+        content_desc: Email Address
+    goto: b4_shop_vault_login__type_login
+  - label: Перейти к форме входа («Войти / Sign in»)
+    selector:
+      any_of: &id007
+      - text_contains: Signup / Login
+    goto: b4_shop_vault_login__tap_entry_login
+  default_goto: b4_shop_vault_login__wait_login_input
+  default_label: Ожидание поля логина
+- title: Выйти из текущей активной сессии
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__tap_logout
+  action: human_tap
+  branch_only: true
+  next_step_id: b4_shop_vault_login__wait_login_input
+  timeout_ms: 6000
+  selector:
+    any_of:
+    - text_contains: Logout
+    - text_contains: Log out
+    - text_contains: Выйти
+    - content_desc: Logout
+- title: Нажать кнопку перехода ко входу
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__tap_entry_login
+  action: human_tap
+  branch_only: true
+  next_step_id: b4_shop_vault_login__wait_login_input
+  timeout_ms: 6000
+  selector:
+    any_of: *id007
+- title: Дождаться поля логина (automationexercise.com)
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__wait_login_input
+  action: wait_for_element
+  timeout_ms: 14000
+  selector:
+    any_of: *id008
+- title: Ввести логин по кнопкам Gboard
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__type_login
+  action: human_type
+  timeout_ms: 12000
+  selector:
+    any_of: *id008
+  text: '{{b4_shop_vault_login__login}}'
+  post_check:
+    require_editable: true
+- title: Скрыть клавиатуру Gboard
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__hide_kbd_login
+  action: press_key
+  key: back
+- title: Ввести пароль по кнопкам Gboard
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__type_password
+  action: human_type
+  timeout_ms: 12000
+  selector:
+    any_of:
+    - resource_id: login-password
+    - class_name: android.widget.EditText
+      content_desc: Password
+  text: '{{b4_shop_vault_login__password}}'
+  post_check:
+    require_editable: true
+- title: Скрыть клавиатуру перед входом
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__hide_kbd_pwd
+  action: press_key
+  key: back
+- title: Прокрутить к кнопке входа
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__scroll_to_submit
+  action: scroll_to_element
+  optional: true
+  direction: up
+  max_swipes: 4
+  distance_ratio: 0.34
+  selector:
+    any_of: &id009
+    - resource_id: login-button
+    - class_name: android.widget.Button
+      text: Login
+- title: Нажать кнопку входа
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__tap_submit
+  action: human_tap
+  timeout_ms: 8000
+  selector:
+    any_of: *id009
+- title: Проверить успешный вход (automationexercise.com)
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Проверить успешную авторизацию на сервисе automationexercise.com (https://automationexercise.com/login)
+  id: b4_shop_vault_login__verify_logged_in
+  action: assert_element
+  timeout_ms: 18000
+  selector:
+    any_of: *id010
