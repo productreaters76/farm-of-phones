@@ -46,6 +46,7 @@ from phonefarm.domain.scenario import (
     HumanTapStep,
     HumanTypeStep,
     LaunchAppStep,
+    LoopGateStep,
     PauseForOperatorStep,
     PressKeyStep,
     ScenarioDefinition,
@@ -379,6 +380,7 @@ class _ActiveRunContext:
         self._last_transition_label: str = ""
         self._typed_since_last_nav: bool = False
         self._verified_steps_count: int = 0
+        self._loop_counters: dict[str, int] = {}
         self._block_verdicts: dict[str, BlockVerificationItem] = {}
         self._pending_step_overrides: dict[int, ConfigOverrideRecord] = {}
         self._active_guard_block_id: str = ""
@@ -1660,7 +1662,7 @@ class _ActiveRunContext:
         self.state.current_step_id = step.id
         jump_target: str | None = None
         has_explicit = (
-            not isinstance(step, (BranchOnElementStep, AiBranchStep))
+            not isinstance(step, (BranchOnElementStep, AiBranchStep, LoopGateStep))
             and step.next_step_id is not None
         )
         self._last_transition_kind = "explicit" if has_explicit else "linear"
@@ -2299,7 +2301,50 @@ class _ActiveRunContext:
                 raise RuntimeError(note or "Выполнение переведено в ошибку по решению оператора")
             jump_target = step.next_step_id
 
-        await self._evaluate_block_verification(step)
+        elif isinstance(step, LoopGateStep):
+            if step.watch_pause_ms > 0:
+                await self.scaled_sleep_ms(step.watch_pause_ms)
+                await self.checkpoint()
+            raw_iters = (
+                render_template(step.iterations, self.state.variables)
+                if isinstance(step.iterations, str)
+                else str(step.iterations)
+            )
+            try:
+                target_iters = max(1, min(2000, int(str(raw_iters).strip())))
+            except ValueError:
+                target_iters = 1
+            done_cnt = self._loop_counters.get(step.id, 0) + 1
+            self._loop_counters[step.id] = done_cnt
+            if done_cnt < target_iters:
+                self._last_transition_kind = "branch_match"
+                self._last_transition_label = f"🔁 Цикл {done_cnt}/{target_iters}"
+                self.add_log(
+                    "info",
+                    f"[{idx + 1}/{self.state.total_steps}] Цикл {done_cnt}/{target_iters} "
+                    f"-> повтор «{step.loop_goto}»",
+                    step.id,
+                )
+                jump_target = step.loop_goto
+            else:
+                self._loop_counters[step.id] = 0
+                self._last_transition_kind = "branch_default"
+                self._last_transition_label = f"✅ Цикл завершен ({done_cnt}/{target_iters})"
+                self.add_log(
+                    "success",
+                    (
+                        f"[{idx + 1}/{self.state.total_steps}] "
+                        f"Цикл выполнен ({done_cnt}/{target_iters})"
+                    ),
+                    step.id,
+                )
+                jump_target = step.exit_goto
+
+        should_verify_blk = not (
+            isinstance(step, LoopGateStep) and jump_target == step.loop_goto
+        )
+        if should_verify_blk:
+            await self._evaluate_block_verification(step)
         self._verified_steps_count += 1
 
         dur_ms = int((time.monotonic() - t0) * 1000)
@@ -2328,7 +2373,24 @@ class _ActiveRunContext:
         try:
             idx = 0
             transitions = 0
-            max_transitions = self.scenario.max_transitions or max(64, len(self.runtime_steps) * 4)
+            loop_budget = 0
+            for st_cand in self.runtime_steps:
+                if isinstance(st_cand, LoopGateStep):
+                    raw_it = (
+                        render_template(st_cand.iterations, self.state.variables)
+                        if isinstance(st_cand.iterations, str)
+                        else str(st_cand.iterations)
+                    )
+                    try:
+                        loop_budget += max(1, int(str(raw_it).strip())) * (
+                            len(self.runtime_steps) + 4
+                        )
+                    except ValueError:
+                        loop_budget += 64
+            max_transitions = (
+                self.scenario.max_transitions
+                or (max(64, len(self.runtime_steps) * 4) + loop_budget)
+            )
             came_from_explicit_jump = False
             ai_attempts_per_step: dict[int, int] = {}
             domain_guard_attempts: dict[int, int] = {}
@@ -2340,7 +2402,10 @@ class _ActiveRunContext:
                 step = self.runtime_steps[idx]
 
                 if not graph_enabled:
-                    if isinstance(step, (BranchOnElementStep, AiBranchStep)) or step.branch_only:
+                    if (
+                        isinstance(step, (BranchOnElementStep, AiBranchStep, LoopGateStep))
+                        or step.branch_only
+                    ):
                         self.add_log(
                             "info",
                             f"[{idx + 1}/{self.state.total_steps}] Шаг «{step.id}» пропущен "

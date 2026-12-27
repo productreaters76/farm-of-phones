@@ -1,0 +1,128 @@
+schema_version: '1.4'
+id: blueprint_tiktok_reels_and_configurable_actions
+name: '10. Сборка: Поток 100 Рилсов TikTok с Лайком каждого (LoopGate FSM + Объект
+  Действий)'
+description: 'Компактный графовый сценарий на базе единого конфигурируемого объекта
+  действий universal_interaction и счетчика цикла LoopGateStep: открывает TikTok,
+  смотрит 100 рилсов подряд и включает лайк (ВКЛ) на каждом из них.'
+variables:
+  tt_stream_100__target_url: https://www.tiktok.com/foryou
+  tt_stream_100__repeat_count: '100'
+human_profile:
+  reading_pause_ms:
+  - 260
+  - 540
+  typing_wpm_range:
+  - 64
+  - 86
+  tap_gaussian_sigma: 0.16
+  swipe_curvature:
+  - 0.06
+  - 0.14
+blocks:
+- block_id: tt_stream_100
+  kind: service_action
+  title: ''
+  service_id: universal_interaction
+  action_id: watch_stream_loop
+  session_policy: relogin
+  fault_policy: isolate_and_continue
+  ai_enabled: true
+  params:
+    platform_or_url: tiktok
+    repeat_count: '100'
+    like_each: 'on'
+    watch_pause_ms: '1500'
+  goal: ''
+  branches: {}
+  branch_labels: {}
+  fallback_target: __next__
+  if_found_target: __next__
+  else_target: __complete__
+  atomic_action: human_tap
+steps:
+- title: Открыть площадку tiktok.com
+  block_id: tt_stream_100
+  block_title: 🎛️ Открыть площадку tiktok.com
+  service_id: universal_interaction
+  fault_policy: isolate_and_continue
+  service_domain: tiktok.com
+  id: tt_stream_100__open_surface
+  action: launch_app
+  package: com.android.chrome
+  screen_hint: '{{tt_stream_100__target_url}}'
+- title: Проверить лайк текущего рилса
+  block_id: tt_stream_100
+  block_title: 🎛️ Проверить лайк текущего рилса
+  service_id: universal_interaction
+  fault_policy: isolate_and_continue
+  service_domain: tiktok.com
+  id: tt_stream_100__reel_check_liked
+  action: branch_on_element
+  timeout_ms: 600
+  cases:
+  - label: Уже лайкнут -> К следующему рилсу
+    selector:
+      any_of:
+      - content_desc: Liked
+      - content_desc: Unlike
+      - content_desc: Убрать лайк
+      - content_desc: 'Нравится: включено'
+      - text_contains: Вам нравится
+      - text: Liked
+    goto: tt_stream_100__reel_swipe_next
+  - label: Кнопка лайка видна (ВЫКЛ) -> Нажать сразу
+    selector:
+      any_of: &id001
+      - resource_id: tiktok_like_icon
+      - content_desc: Like video
+      - content_desc: Like
+      - content_desc: Нравится
+      - resource_id: like-button
+      - resource_id: post-like-button
+      - resource_id: wp-ulike-btn
+      - resource_id: reel_like_button
+      - class_name: android.widget.Button
+        text: Нравится
+      - class_name: android.widget.Button
+        text: Like
+    goto: tt_stream_100__reel_tap_like
+  default_goto: tt_stream_100__reel_tap_like
+  default_label: Поставить лайк рилсу
+- title: Поставить лайк рилсу (ВКЛ)
+  block_id: tt_stream_100
+  block_title: 🎛️ Поставить лайк рилсу (ВКЛ)
+  service_id: universal_interaction
+  fault_policy: isolate_and_continue
+  service_domain: tiktok.com
+  id: tt_stream_100__reel_tap_like
+  action: human_tap
+  optional: true
+  timeout_ms: 4000
+  selector:
+    any_of: *id001
+- title: Свайп к следующему рилсу / публикации
+  block_id: tt_stream_100
+  block_title: 🎛️ Свайп к следующему рилсу / публикации
+  service_id: universal_interaction
+  fault_policy: isolate_and_continue
+  service_domain: tiktok.com
+  id: tt_stream_100__reel_swipe_next
+  action: human_swipe
+  direction: up
+  distance_ratio: 0.58
+- title: 🔁 Счетчик потока рилсов ({{tt_stream_100__repeat_count}} шт.)
+  block_id: tt_stream_100
+  block_title: 🎛️ 🔁 Счетчик потока рилсов ({{tt_stream_100__repeat_count}} шт.)
+  service_id: universal_interaction
+  fault_policy: isolate_and_continue
+  service_domain: tiktok.com
+  block_verification:
+    kind: deterministic_and_ai
+    goal_ru: Просмотреть поток из 100 элементов на tiktok.com
+  id: tt_stream_100__reel_loop_gate
+  action: loop_gate
+  iterations: '{{tt_stream_100__repeat_count}}'
+  watch_pause_ms: 1500
+  loop_goto: tt_stream_100__reel_check_liked
+  exit_goto: __complete__

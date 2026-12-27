@@ -157,8 +157,9 @@
 - **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (universal_web_auth: auto/register/login + PostgreSQL + AI-реакция, 2026-12-27)`
 - **Спецификация и план:** [spec.md](./tracks/track_13_universal_any_form_auth_and_registration_20261227/spec.md) | [plan.md](./tracks/track_13_universal_any_form_auth_and_registration_20261227/plan.md)
 
-### [ ] Трек 14 (`Задача 3/5`): `track_14_configurable_action_object_and_loops_20261227` — Единый конфигурируемый объект действий (`universal_interaction`: лайк вкл/выкл, рилсы/поток `x100` в цикле FSM, реакции, статьи, комментарии, заполнение профиля, обход страниц сайта)
-- **Статус:** `ОЖИДАЕТ ЗАВЕРШЕНИЯ ТРЕКА 13`
+### [x] Трек 14 (`Задача 3/5`): `track_14_configurable_action_object_and_loops_20261227` — Единый конфигурируемый объект действий (`universal_interaction`: лайк вкл/выкл, рилсы/поток `x100` в цикле FSM, реакции, статьи, комментарии, заполнение профиля, обход страниц сайта)
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (LoopGateStep FSM x100 + ConfigurableActionSpec ВКЛ/ВЫКЛ, 2026-12-27)`
+- **Спецификация и план:** [spec.md](./tracks/track_14_configurable_action_object_and_loops_20261227/spec.md) | [plan.md](./tracks/track_14_configurable_action_object_and_loops_20261227/plan.md)
 
 ### [ ] Трек 15 (`Задача 4/5`): `track_15_system_knowledge_base_for_llm_scenario_prompts_20261227` — Полная структурированная База Знаний о системе PhoneFarm для эталонного построения промптов LLM (`PhoneFarmKnowledgeBase`)
 - **Статус:** `ОЖИДАЕТ ЗАВЕРШЕНИЯ ТРЕКА 14`

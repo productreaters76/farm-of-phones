@@ -12,6 +12,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from phonefarm.domain.cms_onboarding_blocks import build_universal_cms_register_steps
+from phonefarm.domain.configurable_action_blocks import build_configurable_interaction_steps
 from phonefarm.domain.entity_vault import (
     DomainProfileSpec,
     EntityVaultDB,
@@ -33,6 +34,7 @@ from phonefarm.domain.scenario import (
     HumanTapStep,
     HumanTypeStep,
     LaunchAppStep,
+    LoopGateStep,
     PauseForOperatorStep,
     PressKeyStep,
     ScenarioDefinition,
@@ -817,6 +819,21 @@ def _build_service_action_steps(
             service_id=svc.id,
             service_icon=svc.icon,
             session_policy=block.session_policy,
+            fault_policy=block.fault_policy,
+            ai_enabled=block.ai_enabled,
+            params=block.params,
+            variables=variables,
+            allocate_var=_allocate_var,
+            apply_domain_overrides=_apply_domain_overrides_to_steps,
+            entity_vault=entity_vault,
+        )
+    if svc.id == "universal_interaction":
+        return build_configurable_interaction_steps(
+            action_id=act.id,
+            block_id=block.block_id,
+            block_title=block.title,
+            service_id=svc.id,
+            service_icon=svc.icon,
             fault_policy=block.fault_policy,
             ai_enabled=block.ai_enabled,
             params=block.params,
@@ -2761,6 +2778,10 @@ def compile_block_pipeline(
                     st["fallback_goto"] = _resolve_target(
                         str(st["fallback_goto"]), st_id, next_entry
                     )
+            elif action == "loop_gate":
+                st["loop_goto"] = _resolve_target(str(st["loop_goto"]), st_id, next_entry)
+                if st.get("exit_goto") is not None:
+                    st["exit_goto"] = _resolve_target(str(st["exit_goto"]), st_id, next_entry)
             else:
                 if st.get("next_step_id") is not None:
                     resolved_nxt = _resolve_target(str(st["next_step_id"]), st_id, next_entry)
@@ -2814,6 +2835,13 @@ def _step_title_and_summary(step: ScenarioStep) -> tuple[str, str, GraphNodeKind
             step.goal,
             "ai_branch",
             True,
+        )
+    if isinstance(step, LoopGateStep):
+        return (
+            base_title or f"🔁 Цикл ({step.iterations})",
+            f"Повторов: {step.iterations} -> {step.loop_goto}",
+            "branch",
+            False,
         )
     if isinstance(step, BranchOnElementStep):
         conds = "; ".join(c.label or c.selector.describe_ru() for c in step.cases)
@@ -2982,6 +3010,30 @@ def extract_scenario_graph(scenario: ScenarioDefinition) -> ScenarioGraphDto:
                     to_step_id=def_target,
                     kind="branch_default",
                     label=step.default_label or "Иначе (по умолчанию)",
+                )
+            )
+        elif isinstance(step, LoopGateStep):
+            edges.append(
+                GraphEdgeDto(
+                    id=f"{step.id}__loop__{step.loop_goto}",
+                    from_step_id=step.id,
+                    to_step_id=step.loop_goto,
+                    kind="branch_match",
+                    label=f"🔁 Повтор ({step.iterations})",
+                )
+            )
+            ex_target = (
+                step.exit_goto
+                if step.exit_goto is not None
+                else _next_linear_target(steps, idx)
+            )
+            edges.append(
+                GraphEdgeDto(
+                    id=f"{step.id}__exit__{ex_target}",
+                    from_step_id=step.id,
+                    to_step_id=ex_target,
+                    kind="branch_default",
+                    label="✅ Цикл завершен",
                 )
             )
         elif isinstance(step, AiBranchStep):

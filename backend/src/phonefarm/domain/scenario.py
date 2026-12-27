@@ -521,6 +521,18 @@ class AiBranchStep(StepVisualMeta):
     branch_only: bool = False
 
 
+class LoopGateStep(StepVisualMeta):
+    """Bounded Graph FSM loop counter step (`1..2000` iterations or `{{var}}` template)."""
+
+    id: str = Field(min_length=1)
+    action: Literal["loop_gate"]
+    iterations: int | str = Field(default=1)
+    loop_goto: str = Field(min_length=1)
+    exit_goto: str | None = None
+    watch_pause_ms: int = Field(default=0, ge=0, le=60000)
+    branch_only: bool = False
+
+
 ScenarioStep = Annotated[
     EnsureAppStep
     | StopAppStep
@@ -535,7 +547,8 @@ ScenarioStep = Annotated[
     | AssertElementStep
     | PauseForOperatorStep
     | BranchOnElementStep
-    | AiBranchStep,
+    | AiBranchStep
+    | LoopGateStep,
     Field(discriminator="action"),
 ]
 
@@ -552,6 +565,10 @@ def _iter_step_jump_targets(step: ScenarioStep) -> list[str]:
             targets.append(target_id)
         if step.fallback_goto is not None:
             targets.append(step.fallback_goto)
+    elif isinstance(step, LoopGateStep):
+        targets.append(step.loop_goto)
+        if step.exit_goto is not None:
+            targets.append(step.exit_goto)
     else:
         if step.next_step_id is not None:
             targets.append(step.next_step_id)
@@ -567,7 +584,7 @@ class ScenarioDefinition(BaseModel):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     description: str = ""
-    max_transitions: int | None = Field(default=None, gt=0, le=5000)
+    max_transitions: int | None = Field(default=None, gt=0, le=50000)
     variables: dict[str, str] = Field(default_factory=dict)
     human_profile: HumanProfile = Field(default_factory=HumanProfile)
     correctness: ScenarioCorrectnessContract | None = None
@@ -679,6 +696,9 @@ def extract_referenced_variables(scenario: ScenarioDefinition) -> set[str]:
                 referenced.update(_collect_vars_from_selector(case.selector))
         elif isinstance(step, AiBranchStep):
             referenced.update(_TEMPLATE_VAR_RE.findall(step.goal))
+        elif isinstance(step, LoopGateStep):
+            if isinstance(step.iterations, str):
+                referenced.update(_TEMPLATE_VAR_RE.findall(step.iterations))
     return referenced
 
 

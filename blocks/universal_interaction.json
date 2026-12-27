@@ -1,0 +1,149 @@
+{
+  "schema_version": "1.5",
+  "id": "universal_interaction",
+  "kind": "service_action",
+  "name": "Универсальный Объект Действий (Лайк ВКЛ/ВЫКЛ, Поток Рилсов x100, Профиль, Статьи)",
+  "icon": "🎛️",
+  "category": "web",
+  "package": "com.android.chrome",
+  "description": "Единый конфигурируемый объект однотипных действий для любых площадок (TikTok, YouTube Shorts, VK Клипы, блоги, форумы, новостные сайты). Селекторы кнопок адаптируются под площадку автоматически, а само действие и его состояние (ВКЛ / ВЫКЛ, число повторов цикла) задаются конфигурацией.",
+  "default_fault_policy": "isolate_and_continue",
+  "actions": [
+    {
+      "id": "execute_action_object",
+      "intent": "app_task",
+      "name": "Конфигурируемый объект действия (выбор типа + ВКЛ/ВЫКЛ)",
+      "description": "Универсальный объект, в котором действие (toggle_like, toggle_subscribe, watch_stream_loop, read_latest_article, set_reaction, post_comment, fill_profile, explore_site_pages) и состояние переключателя (on/off) задаются параметрами.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {"key": "platform_or_url", "label_ru": "Площадка или URL (tiktok / https://... / current)", "default_value": "current"},
+        {"key": "action_type", "label_ru": "Выбранное действие", "default_value": "toggle_like"},
+        {"key": "toggle_state", "label_ru": "Состояние переключателя (on / off)", "default_value": "on"},
+        {"key": "repeat_count", "label_ru": "Количество повторений цикла (1..500)", "default_value": "1"},
+        {"key": "payload_text", "label_ru": "Текст / реакция / тема (при необходимости)", "default_value": ""}
+      ],
+      "verification": {
+        "kind": "deterministic_and_ai",
+        "goal_ru": "Подтвердить выполнение выбранного однотипного действия на целевой площадке."
+      }
+    },
+    {
+      "id": "toggle_like",
+      "intent": "app_task",
+      "name": "Переключатель Лайка (ВКЛ / ВЫКЛ)",
+      "description": "Работает как выключатель света: on — включить лайк (если еще не включен), off — выключить/снять лайк (если включен) на любой площадке.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {"key": "platform_or_url", "label_ru": "Площадка или URL (tiktok / https://... / current)", "default_value": "current"},
+        {"key": "toggle_state", "label_ru": "Состояние лайка (on = ВКЛ, off = ВЫКЛ)", "default_value": "on"}
+      ],
+      "verification": {
+        "kind": "deterministic",
+        "goal_ru": "Подтвердить целевое состояние лайка (ВКЛ или ВЫКЛ)."
+      }
+    },
+    {
+      "id": "toggle_subscribe",
+      "intent": "app_task",
+      "name": "Переключатель Подписки / Избранного (ВКЛ / ВЫКЛ)",
+      "description": "Включает подписку (on) или отменяет подписку (off) с адаптацией кнопок под площадку.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {"key": "platform_or_url", "label_ru": "Площадка или URL (tiktok / https://... / current)", "default_value": "current"},
+        {"key": "toggle_state", "label_ru": "Состояние подписки (on = ВКЛ, off = ВЫКЛ)", "default_value": "on"}
+      ]
+    },
+    {
+      "id": "watch_stream_loop",
+      "intent": "app_task",
+      "name": "Просмотр потока Рилсов / Клипов / Ленты в цикле (x1..x500)",
+      "description": "Открывает TikTok / Shorts / ленту сайта и в компактном цикле графа просматривает N рилсов (например, 100) с опцией пролайкать каждый (like_each = on/off).",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {"key": "platform_or_url", "label_ru": "Площадка или URL (tiktok / youtube_shorts / https://... / current)", "default_value": "tiktok"},
+        {"key": "repeat_count", "label_ru": "Сколько рилсов/постов посмотреть (1..500)", "default_value": "100"},
+        {"key": "like_each", "label_ru": "Лайкать каждый рилс (on / off)", "default_value": "on"},
+        {"key": "watch_pause_ms", "label_ru": "Пауза просмотра одного элемента (мс)", "default_value": "1200"}
+      ],
+      "verification": {
+        "kind": "deterministic",
+        "goal_ru": "Выполнить полный цикл просмотра и взаимодействия с потоком контента."
+      }
+    },
+    {
+      "id": "read_latest_article",
+      "intent": "app_task",
+      "name": "Открыть и прочитать последнюю статью на сайте",
+      "description": "Находит последнюю публикацию/статью на сайте, открывает ее и плавно прокручивает текст для чтения.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {"key": "platform_or_url", "label_ru": "URL сайта или current", "default_value": "current"},
+        {"key": "read_swipes", "label_ru": "Плавных свайпов чтения статьи", "default_value": "3"}
+      ]
+    },
+    {
+      "id": "set_reaction",
+      "intent": "app_task",
+      "name": "Поставить выбранную реакцию (🔥, ❤️, 👍, 👏)",
+      "description": "Выбирает эмодзи-реакцию напрямую или через биометрическое удержание палитры реакций.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {"key": "platform_or_url", "label_ru": "Площадка или URL (current)", "default_value": "current"},
+        {"key": "reaction", "label_ru": "Реакция", "default_value": "🔥"}
+      ]
+    },
+    {
+      "id": "post_comment",
+      "intent": "app_task",
+      "name": "Написать и отправить комментарий",
+      "description": "Открывает блок комментариев (при необходимости), набирает текст по Gboard, подставляет имя/Email из PostgreSQL и отправляет.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {"key": "platform_or_url", "label_ru": "Площадка или URL (current)", "default_value": "current"},
+        {"key": "comment_text", "label_ru": "Текст комментария", "default_value": "Отличный материал, спасибо автору!"}
+      ]
+    },
+    {
+      "id": "fill_profile",
+      "intent": "app_task",
+      "name": "Заполнить профиль пользователя на сайте",
+      "description": "Открывает страницу/раздел профиля, заполняет имя, информацию о себе и город по Gboard и сохраняет изменения.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {"key": "platform_or_url", "label_ru": "URL профиля или current", "default_value": "current"},
+        {"key": "display_name", "label_ru": "Имя в профиле", "default_value": "Алексей Смирнов"},
+        {"key": "bio", "label_ru": "О себе (Bio)", "default_value": "Интересуюсь технологиями и доступной средой"},
+        {"key": "city", "label_ru": "Город / Локация", "default_value": "Санкт-Петербург"}
+      ]
+    },
+    {
+      "id": "explore_site_pages",
+      "intent": "app_task",
+      "name": "Пройтись по страницам и разделам сайта",
+      "description": "Обходит несколько разделов/страниц сайта в цикле с плавной прокруткой и осмотром содержимого.",
+      "supports_ai_branch": true,
+      "supports_session_policy": false,
+      "default_session_policy": "skip_if_active",
+      "parameters": [
+        {"key": "platform_or_url", "label_ru": "URL сайта или current", "default_value": "current"},
+        {"key": "pages_count", "label_ru": "Сколько страниц/разделов обойти", "default_value": "4"}
+      ]
+    }
+  ]
+}
