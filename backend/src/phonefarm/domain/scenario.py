@@ -93,7 +93,7 @@ class ElementSelector(BaseModel):
         return self
 
     def render(self, variables: dict[str, str]) -> ElementSelector:
-        return ElementSelector(
+        return ElementSelector.model_construct(
             text=render_template(self.text, variables) if self.text is not None else None,
             text_contains=(
                 render_template(self.text_contains, variables)
@@ -169,7 +169,10 @@ class ElementSelector(BaseModel):
             and not self._has_node_level_conditions()
             and not self.uses_ocr()
         ):
-            return screen_package.strip().lower() == self.package_name.strip().lower()
+            target_pkg = self.package_name.strip().lower()
+            if not target_pkg:
+                return False
+            return screen_package.strip().lower() == target_pkg
         return False
 
     def matches(self, node: UiNode, *, screen_package: str = "") -> bool:
@@ -186,29 +189,45 @@ class ElementSelector(BaseModel):
                     return False
 
             if self.package_name is not None:
-                if screen_package.strip().lower() != self.package_name.strip().lower():
+                target_pkg = self.package_name.strip().lower()
+                if not target_pkg or screen_package.strip().lower() != target_pkg:
                     return False
-            if self.text is not None and node.text != self.text:
-                return False
+            if self.text is not None:
+                if self.text == "" and not any(
+                    v is not None and v != ""
+                    for v in (
+                        self.resource_id,
+                        self.class_name,
+                        self.content_desc,
+                        self.package_name,
+                    )
+                ):
+                    return False
+                if node.text != self.text:
+                    return False
             if self.text_contains is not None:
+                if not self.text_contains:
+                    return False
                 needle = self.text_contains.lower()
                 in_text = needle in node.text.lower()
                 in_fallback_desc = not node.text and needle in node.content_desc.lower()
                 if not (in_text or in_fallback_desc):
                     return False
             if self.resource_id is not None:
-                if not (
+                if not self.resource_id or not (
                     node.resource_id == self.resource_id
                     or node.resource_id.endswith(f":id/{self.resource_id}")
                 ):
                     return False
-            if self.class_name is not None and node.class_name != self.class_name:
-                return False
-            if (
-                self.content_desc is not None
-                and self.content_desc.lower() not in node.content_desc.lower()
-            ):
-                return False
+            if self.class_name is not None:
+                if not self.class_name or node.class_name != self.class_name:
+                    return False
+            if self.content_desc is not None:
+                if (
+                    not self.content_desc
+                    or self.content_desc.lower() not in node.content_desc.lower()
+                ):
+                    return False
 
         if has_any and self.any_of is not None:
             if not any(child.matches(node, screen_package=screen_package) for child in self.any_of):
@@ -221,13 +240,12 @@ class ElementSelector(BaseModel):
             return True
         if self.ocr_text is None and self.ocr_contains is None:
             return False
-        if self.ocr_text is not None and recognized_text.strip() != self.ocr_text.strip():
-            return False
-        if (
-            self.ocr_contains is not None
-            and self.ocr_contains.lower() not in recognized_text.lower()
-        ):
-            return False
+        if self.ocr_text is not None:
+            if not self.ocr_text.strip() or recognized_text.strip() != self.ocr_text.strip():
+                return False
+        if self.ocr_contains is not None:
+            if not self.ocr_contains or self.ocr_contains.lower() not in recognized_text.lower():
+                return False
         return True
 
     def describe_ru(self) -> str:

@@ -6,17 +6,17 @@
   "icon": "🔐",
   "category": "web",
   "package": "com.android.chrome",
-  "description": "Модульный JSON-блок авторизации в Google Аккаунт с развилкой CAPTCHA / Пароль и безопасной передачей 2FA человеку-оператору.",
+  "description": "Модульный JSON-блок авторизации в Google Аккаунт с поддержкой экрана выбора сохранённого аккаунта (accountchooser), развилкой CAPTCHA / Пароль и безопасной передачей 2FA человеку-оператору.",
   "default_fault_policy": "stop_on_error",
   "actions": [
     {
       "id": "login",
       "intent": "login",
       "name": "Вход в Google + развилка CAPTCHA / 2FA",
-      "description": "Ввод логина Google по кнопкам Gboard, развилка «Поле пароля или CAPTCHA (пауза человека)», ввод пароля и пауза на 2FA.",
+      "description": "Выбор существующей карточки аккаунта в списке (или ввод логина по Gboard), развилка «Поле пароля или CAPTCHA (пауза человека)», ввод пароля с приоритетом редактируемого поля и пауза на 2FA.",
       "supports_ai_branch": true,
-      "supports_session_policy": false,
-      "default_session_policy": "relogin",
+      "supports_session_policy": true,
+      "default_session_policy": "skip_if_active",
       "parameters": [
         {"key": "google_email", "label_ru": "Email / Логин Google", "default_value": "ZiA@caminosdejubilacion.com"},
         {"key": "google_password", "label_ru": "Пароль Google", "default_value": "ВведитеПарольВДашборде", "secret": true},

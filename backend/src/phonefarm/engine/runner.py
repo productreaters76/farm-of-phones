@@ -847,6 +847,8 @@ class _ActiveRunContext:
         self,
         rendered: ElementSelector,
         hierarchy: ScreenHierarchyPayload,
+        *,
+        prefer_editable: bool = False,
     ) -> UiNode | None:
         if rendered.matches_package_only(hierarchy.package_name):
             if hierarchy.nodes:
@@ -862,6 +864,10 @@ class _ActiveRunContext:
                     bottom=self.driver.info.screen.height,
                 ),
             )
+        if prefer_editable:
+            for node in hierarchy.nodes:
+                if node.editable and rendered.matches(node, screen_package=hierarchy.package_name):
+                    return node
         for node in hierarchy.nodes:
             if rendered.matches(node, screen_package=hierarchy.package_name):
                 return node
@@ -885,6 +891,7 @@ class _ActiveRunContext:
         step_id: str,
         *,
         guard_step: ScenarioStep | None = None,
+        prefer_editable: bool = False,
     ) -> UiNode:
         rendered = selector.render(self.state.variables)
         deadline = time.monotonic() + (timeout_ms / 1000.0)
@@ -897,7 +904,11 @@ class _ActiveRunContext:
             if guard_step is not None:
                 self._assert_hierarchy_domain_guard(guard_step, hierarchy)
 
-            matched = self._match_selector_in_snapshot(rendered, hierarchy)
+            matched = self._match_selector_in_snapshot(
+                rendered,
+                hierarchy,
+                prefer_editable=prefer_editable,
+            )
             if matched is not None:
                 return matched
 
@@ -917,6 +928,7 @@ class _ActiveRunContext:
         optional: bool,
         idx: int,
         guard_step: ScenarioStep | None = None,
+        prefer_editable: bool = False,
     ) -> UiNode | None:
         try:
             return await self.wait_for_element(
@@ -924,6 +936,7 @@ class _ActiveRunContext:
                 timeout_ms,
                 step_id,
                 guard_step=guard_step,
+                prefer_editable=prefer_editable,
             )
         except TimeoutError:
             if optional:
@@ -945,6 +958,7 @@ class _ActiveRunContext:
         fitts_ms: int,
         refresh_selector: ElementSelector | None = None,
         guard_step: ScenarioStep | None = None,
+        prefer_editable: bool = False,
     ) -> UiNode:
         """Re-read target element `bounds` right after Fitts' pause to compensate ad/CLS shifts."""
         try:
@@ -959,7 +973,11 @@ class _ActiveRunContext:
         refreshed: UiNode | None = None
         if refresh_selector is not None:
             rendered = refresh_selector.render(self.state.variables)
-            refreshed = self._match_selector_in_snapshot(rendered, fresh_h)
+            refreshed = self._match_selector_in_snapshot(
+                rendered,
+                fresh_h,
+                prefer_editable=prefer_editable,
+            )
         else:
             for cand in fresh_h.nodes:
                 if (
@@ -1458,6 +1476,7 @@ class _ActiveRunContext:
             overall: Literal["verified", "partial", "failed"] = "failed"
             summary = f"Сценарий завершился с ошибкой: {self.state.error_message or 'сбой шага'}"
         elif items:
+            verified_cnt = sum(1 for it in items if it.status == "verified")
             failed_cnt = sum(1 for it in items if it.status == "failed")
             warn_cnt = sum(1 for it in items if it.status == "warning")
             if failed_cnt == 0 and warn_cnt == 0:
@@ -1465,11 +1484,17 @@ class _ActiveRunContext:
                 summary = f"Все блоки ({len(items)}/{len(items)}) подтверждены контуром САР."
             elif failed_cnt < len(items):
                 overall = "partial"
-                ok_cnt = len(items) - failed_cnt
-                summary = (
-                    f"Конвейер САР выполнен частично: подтверждено блоков {ok_cnt}/{len(items)}, "
-                    f"изолировано сбоев — {failed_cnt}."
-                )
+                if warn_cnt > 0:
+                    summary = (
+                        f"Конвейер САР выполнен частично: подтверждено блоков "
+                        f"{verified_cnt}/{len(items)}, с предупреждением — {warn_cnt}, "
+                        f"изолировано сбоев — {failed_cnt}."
+                    )
+                else:
+                    summary = (
+                        f"Конвейер САР выполнен частично: подтверждено блоков "
+                        f"{verified_cnt}/{len(items)}, изолировано сбоев — {failed_cnt}."
+                    )
             else:
                 overall = "failed"
                 summary = f"Все блоки конвейера ({failed_cnt}/{len(items)}) завершились со сбоем."
@@ -1892,6 +1917,7 @@ class _ActiveRunContext:
                 optional=step.optional,
                 idx=idx,
                 guard_step=step,
+                prefer_editable=True,
             )
             if node is not None:
                 if is_protected_security_widget(node):
@@ -1935,6 +1961,7 @@ class _ActiveRunContext:
                         fitts_ms=fitts_ms,
                         refresh_selector=step.selector,
                         guard_step=step,
+                        prefer_editable=True,
                     )
 
                     focus_tap = self.synth.synthesize_tap(target_input.bounds)
@@ -1973,11 +2000,28 @@ class _ActiveRunContext:
                         await self.driver.send_type_sequence(type_cmd)
                         self._typed_since_last_nav = True
                     except RuntimeError as exc:
-                        if (
+                        gboard_hidden = (
+                            "gboard soft keyboard is not currently visible" in str(exc).lower()
+                        )
+                        if gboard_hidden and target_input.editable:
+                            self.add_log(
+                                "warning",
+                                f"[{idx + 1}/{self.state.total_steps}] Клавиатура Gboard еще не "
+                                f"раскрылась на поле «{target_input.resource_id or step.id}» -> "
+                                "повторное касание фокуса и досылание ввода",
+                                step.id,
+                            )
+                            retry_tap = self.synth.synthesize_tap(target_input.bounds)
+                            await self.driver.send_touch_path(retry_tap)
+                            await self.scaled_sleep_ms(320)
+                            await self.checkpoint()
+                            await self.driver.send_type_sequence(type_cmd)
+                            self._typed_since_last_nav = True
+                        elif (
                             step.optional
                             and (step.post_check is None or not step.post_check.require_editable)
                             and not target_input.editable
-                            and "gboard soft keyboard is not currently visible" in str(exc).lower()
+                            and gboard_hidden
                         ):
                             label = target_input.resource_id or step.id
                             self.add_log(

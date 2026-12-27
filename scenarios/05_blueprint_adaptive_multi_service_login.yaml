@@ -125,21 +125,38 @@ steps:
   fault_policy: isolate_and_continue
   id: b1_google_probe__branch_entry
   action: branch_on_element
-  timeout_ms: 3800
+  timeout_ms: 2600
   cases:
   - label: Поле логина уже открыто
     selector:
-      any_of: &id002
+      any_of: &id004
       - resource_id: identifierId
       - class_name: android.widget.EditText
         content_desc: Телефон или адрес эл. почты
       - class_name: android.widget.EditText
+        content_desc: Телефон или электронный адрес
+      - class_name: android.widget.EditText
         content_desc: Email or phone
       - class_name: android.widget.EditText
     goto: b1_google_probe__type_login
+  - label: Аккаунт уже в списке выбора -> Выбрать карточку
+    selector: &id001
+      any_of:
+      - text_contains: '{{b1_google_probe__login}}'
+      - content_desc: '{{b1_google_probe__login}}'
+    goto: b1_google_probe__tap_saved_account
+  - label: Список других аккаунтов -> «Использовать другой аккаунт»
+    selector: &id002
+      any_of:
+      - text_contains: Использовать другой аккаунт
+      - text_contains: Use another account
+      - text_contains: Войти в другой аккаунт
+      - text_contains: Другой аккаунт
+      - text_contains: Сменить аккаунт
+    goto: b1_google_probe__tap_use_another_account
   - label: Перейти к форме входа («Войти / Sign in»)
     selector:
-      any_of: &id001
+      any_of: &id003
       - text: Войти
       - text: Sign in
       - content_desc: Войти
@@ -147,6 +164,30 @@ steps:
     goto: b1_google_probe__tap_entry_login
   default_goto: b1_google_probe__wait_login_input
   default_label: Ожидание поля логина
+- title: Выбрать сохранённую карточку аккаунта
+  block_id: b1_google_probe
+  block_title: 🌐 Адаптивный вход (google.com)
+  service_id: adaptive_web_login
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_probe__tap_saved_account
+  action: human_tap
+  branch_only: true
+  next_step_id: b1_google_probe__verify_probe_stage
+  timeout_ms: 6000
+  selector: *id001
+- title: Нажать «Использовать другой аккаунт»
+  block_id: b1_google_probe
+  block_title: 🌐 Адаптивный вход (google.com)
+  service_id: adaptive_web_login
+  service_domain: google.com
+  fault_policy: isolate_and_continue
+  id: b1_google_probe__tap_use_another_account
+  action: human_tap
+  branch_only: true
+  next_step_id: b1_google_probe__wait_login_input
+  timeout_ms: 6000
+  selector: *id002
 - title: Нажать кнопку перехода ко входу
   block_id: b1_google_probe
   block_title: 🌐 Адаптивный вход (google.com)
@@ -159,7 +200,7 @@ steps:
   next_step_id: b1_google_probe__wait_login_input
   timeout_ms: 6000
   selector:
-    any_of: *id001
+    any_of: *id003
 - title: Дождаться поля логина (google.com)
   block_id: b1_google_probe
   block_title: 🌐 Адаптивный вход (google.com)
@@ -170,7 +211,7 @@ steps:
   action: wait_for_element
   timeout_ms: 14000
   selector:
-    any_of: *id002
+    any_of: *id004
 - title: Ввести логин по кнопкам Gboard
   block_id: b1_google_probe
   block_title: 🌐 Адаптивный вход (google.com)
@@ -181,7 +222,7 @@ steps:
   action: human_type
   timeout_ms: 12000
   selector:
-    any_of: *id002
+    any_of: *id004
   text: '{{b1_google_probe__login}}'
   post_check:
     require_editable: true
@@ -232,10 +273,22 @@ steps:
   selector:
     any_of:
     - resource_id: Passwd
-    - text_contains: Введите пароль
-    - text_contains: Enter your password
+    - class_name: android.widget.EditText
+      content_desc: Введите пароль
+    - class_name: android.widget.EditText
+      content_desc: Enter your password
+    - class_name: android.widget.EditText
+      text_contains: Введите пароль
+    - class_name: android.widget.EditText
+      text_contains: Enter your password
     - content_desc: Введите пароль
     - content_desc: Enter your password
+    - text_contains: Введите пароль
+    - text_contains: Enter your password
+    - text_contains: Введите пароль
+    - text_contains: Enter your password
+    - text_contains: Показывать пароль
+    - text_contains: Show password
     - text_contains: Пароль
     - text_contains: Password
     - text_contains: Код
@@ -245,7 +298,6 @@ steps:
     - text_contains: Couldn't find
     - text_contains: Такого аккаунта
     - text_contains: Создать
-    - class_name: android.widget.EditText
 - title: Открыть сервис ya.ru
   block_id: b2_yandex_probe
   block_title: 🌐 Адаптивный вход (ya.ru)
@@ -264,11 +316,11 @@ steps:
   fault_policy: isolate_and_continue
   id: b2_yandex_probe__branch_entry
   action: branch_on_element
-  timeout_ms: 3800
+  timeout_ms: 2600
   cases:
   - label: Поле логина уже открыто
     selector:
-      any_of: &id004
+      any_of: &id008
       - resource_id: passp-field-login
       - resource_id: passp-field-phone
       - class_name: android.widget.EditText
@@ -277,14 +329,53 @@ steps:
         text_contains: Телефон
       - class_name: android.widget.EditText
     goto: b2_yandex_probe__type_login
+  - label: Аккаунт уже в списке выбора -> Выбрать карточку
+    selector: &id005
+      any_of:
+      - text_contains: '{{b2_yandex_probe__login}}'
+      - content_desc: '{{b2_yandex_probe__login}}'
+    goto: b2_yandex_probe__tap_saved_account
+  - label: Список других аккаунтов -> «Использовать другой аккаунт»
+    selector: &id006
+      any_of:
+      - text_contains: Использовать другой аккаунт
+      - text_contains: Use another account
+      - text_contains: Войти в другой аккаунт
+      - text_contains: Другой аккаунт
+      - text_contains: Сменить аккаунт
+    goto: b2_yandex_probe__tap_use_another_account
   - label: Перейти к форме входа («Войти / Sign in»)
     selector:
-      any_of: &id003
+      any_of: &id007
       - text: Войти
       - content_desc: Войти
     goto: b2_yandex_probe__tap_entry_login
   default_goto: b2_yandex_probe__wait_login_input
   default_label: Ожидание поля логина
+- title: Выбрать сохранённую карточку аккаунта
+  block_id: b2_yandex_probe
+  block_title: 🌐 Адаптивный вход (ya.ru)
+  service_id: adaptive_web_login
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_probe__tap_saved_account
+  action: human_tap
+  branch_only: true
+  next_step_id: b2_yandex_probe__verify_probe_stage
+  timeout_ms: 6000
+  selector: *id005
+- title: Нажать «Использовать другой аккаунт»
+  block_id: b2_yandex_probe
+  block_title: 🌐 Адаптивный вход (ya.ru)
+  service_id: adaptive_web_login
+  service_domain: ya.ru
+  fault_policy: isolate_and_continue
+  id: b2_yandex_probe__tap_use_another_account
+  action: human_tap
+  branch_only: true
+  next_step_id: b2_yandex_probe__wait_login_input
+  timeout_ms: 6000
+  selector: *id006
 - title: Нажать кнопку перехода ко входу
   block_id: b2_yandex_probe
   block_title: 🌐 Адаптивный вход (ya.ru)
@@ -297,7 +388,7 @@ steps:
   next_step_id: b2_yandex_probe__wait_login_input
   timeout_ms: 6000
   selector:
-    any_of: *id003
+    any_of: *id007
 - title: Дождаться поля логина (ya.ru)
   block_id: b2_yandex_probe
   block_title: 🌐 Адаптивный вход (ya.ru)
@@ -308,7 +399,7 @@ steps:
   action: wait_for_element
   timeout_ms: 14000
   selector:
-    any_of: *id004
+    any_of: *id008
 - title: Ввести логин по кнопкам Gboard
   block_id: b2_yandex_probe
   block_title: 🌐 Адаптивный вход (ya.ru)
@@ -319,7 +410,7 @@ steps:
   action: human_type
   timeout_ms: 12000
   selector:
-    any_of: *id004
+    any_of: *id008
   text: '{{b2_yandex_probe__login}}'
   post_check:
     require_editable: true
@@ -372,9 +463,17 @@ steps:
   selector:
     any_of:
     - resource_id: passp-field-passwd
+    - class_name: android.widget.EditText
+      content_desc: Введите пароль
+    - class_name: android.widget.EditText
+      text_contains: Введите пароль
     - text_contains: Введите пароль
     - content_desc: Введите пароль
     - text_contains: Код
+    - text_contains: Введите пароль
+    - text_contains: Enter your password
+    - text_contains: Показывать пароль
+    - text_contains: Show password
     - text_contains: Пароль
     - text_contains: Password
     - text_contains: Код
@@ -384,7 +483,6 @@ steps:
     - text_contains: Couldn't find
     - text_contains: Такого аккаунта
     - text_contains: Создать
-    - class_name: android.widget.EditText
 - title: Открыть сервис proton.me
   block_id: b3_proton_probe
   block_title: 🌐 Адаптивный вход (proton.me)
@@ -403,11 +501,11 @@ steps:
   fault_policy: isolate_and_continue
   id: b3_proton_probe__branch_entry
   action: branch_on_element
-  timeout_ms: 3800
+  timeout_ms: 2600
   cases:
   - label: Поле логина уже открыто
     selector:
-      any_of: &id006
+      any_of: &id012
       - resource_id: username
       - class_name: android.widget.EditText
         content_desc: Email or username
@@ -415,14 +513,53 @@ steps:
         text_contains: Email
       - class_name: android.widget.EditText
     goto: b3_proton_probe__type_login
+  - label: Аккаунт уже в списке выбора -> Выбрать карточку
+    selector: &id009
+      any_of:
+      - text_contains: '{{b3_proton_probe__login}}'
+      - content_desc: '{{b3_proton_probe__login}}'
+    goto: b3_proton_probe__tap_saved_account
+  - label: Список других аккаунтов -> «Использовать другой аккаунт»
+    selector: &id010
+      any_of:
+      - text_contains: Использовать другой аккаунт
+      - text_contains: Use another account
+      - text_contains: Войти в другой аккаунт
+      - text_contains: Другой аккаунт
+      - text_contains: Сменить аккаунт
+    goto: b3_proton_probe__tap_use_another_account
   - label: Перейти к форме входа («Войти / Sign in»)
     selector:
-      any_of: &id005
+      any_of: &id011
       - text: Sign in
       - text: Войти
     goto: b3_proton_probe__tap_entry_login
   default_goto: b3_proton_probe__wait_login_input
   default_label: Ожидание поля логина
+- title: Выбрать сохранённую карточку аккаунта
+  block_id: b3_proton_probe
+  block_title: 🌐 Адаптивный вход (proton.me)
+  service_id: adaptive_web_login
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_probe__tap_saved_account
+  action: human_tap
+  branch_only: true
+  next_step_id: b3_proton_probe__verify_probe_stage
+  timeout_ms: 6000
+  selector: *id009
+- title: Нажать «Использовать другой аккаунт»
+  block_id: b3_proton_probe
+  block_title: 🌐 Адаптивный вход (proton.me)
+  service_id: adaptive_web_login
+  service_domain: proton.me
+  fault_policy: isolate_and_continue
+  id: b3_proton_probe__tap_use_another_account
+  action: human_tap
+  branch_only: true
+  next_step_id: b3_proton_probe__wait_login_input
+  timeout_ms: 6000
+  selector: *id010
 - title: Нажать кнопку перехода ко входу
   block_id: b3_proton_probe
   block_title: 🌐 Адаптивный вход (proton.me)
@@ -435,7 +572,7 @@ steps:
   next_step_id: b3_proton_probe__wait_login_input
   timeout_ms: 6000
   selector:
-    any_of: *id005
+    any_of: *id011
 - title: Дождаться поля логина (proton.me)
   block_id: b3_proton_probe
   block_title: 🌐 Адаптивный вход (proton.me)
@@ -446,7 +583,7 @@ steps:
   action: wait_for_element
   timeout_ms: 14000
   selector:
-    any_of: *id006
+    any_of: *id012
 - title: Ввести логин по кнопкам Gboard
   block_id: b3_proton_probe
   block_title: 🌐 Адаптивный вход (proton.me)
@@ -457,7 +594,7 @@ steps:
   action: human_type
   timeout_ms: 12000
   selector:
-    any_of: *id006
+    any_of: *id012
   text: '{{b3_proton_probe__login}}'
   post_check:
     require_editable: true
@@ -522,24 +659,39 @@ steps:
   fault_policy: isolate_and_continue
   id: b4_shop_vault_login__branch_entry
   action: branch_on_element
-  timeout_ms: 3800
+  timeout_ms: 2600
   cases:
   - label: Сессия уже активна -> Выйти и перезайти
     selector:
-      any_of: &id010
+      any_of: &id018
       - text_contains: Logged in as
       - text_contains: Logout
     goto: b4_shop_vault_login__tap_logout
   - label: Поле логина уже открыто
     selector:
-      any_of: &id008
+      any_of: &id016
       - resource_id: login-email
       - class_name: android.widget.EditText
         content_desc: Email Address
     goto: b4_shop_vault_login__type_login
+  - label: Аккаунт уже в списке выбора -> Выбрать карточку
+    selector: &id013
+      any_of:
+      - text_contains: '{{b4_shop_vault_login__login}}'
+      - content_desc: '{{b4_shop_vault_login__login}}'
+    goto: b4_shop_vault_login__tap_saved_account
+  - label: Список других аккаунтов -> «Использовать другой аккаунт»
+    selector: &id014
+      any_of:
+      - text_contains: Использовать другой аккаунт
+      - text_contains: Use another account
+      - text_contains: Войти в другой аккаунт
+      - text_contains: Другой аккаунт
+      - text_contains: Сменить аккаунт
+    goto: b4_shop_vault_login__tap_use_another_account
   - label: Перейти к форме входа («Войти / Sign in»)
     selector:
-      any_of: &id007
+      any_of: &id015
       - text_contains: Signup / Login
     goto: b4_shop_vault_login__tap_entry_login
   default_goto: b4_shop_vault_login__wait_login_input
@@ -561,6 +713,30 @@ steps:
     - text_contains: Log out
     - text_contains: Выйти
     - content_desc: Logout
+- title: Выбрать сохранённую карточку аккаунта
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__tap_saved_account
+  action: human_tap
+  branch_only: true
+  next_step_id: b4_shop_vault_login__type_password
+  timeout_ms: 6000
+  selector: *id013
+- title: Нажать «Использовать другой аккаунт»
+  block_id: b4_shop_vault_login
+  block_title: 🌐 Адаптивный вход (automationexercise.com)
+  service_id: adaptive_web_login
+  service_domain: automationexercise.com
+  fault_policy: isolate_and_continue
+  id: b4_shop_vault_login__tap_use_another_account
+  action: human_tap
+  branch_only: true
+  next_step_id: b4_shop_vault_login__wait_login_input
+  timeout_ms: 6000
+  selector: *id014
 - title: Нажать кнопку перехода ко входу
   block_id: b4_shop_vault_login
   block_title: 🌐 Адаптивный вход (automationexercise.com)
@@ -573,7 +749,7 @@ steps:
   next_step_id: b4_shop_vault_login__wait_login_input
   timeout_ms: 6000
   selector:
-    any_of: *id007
+    any_of: *id015
 - title: Дождаться поля логина (automationexercise.com)
   block_id: b4_shop_vault_login
   block_title: 🌐 Адаптивный вход (automationexercise.com)
@@ -584,7 +760,7 @@ steps:
   action: wait_for_element
   timeout_ms: 14000
   selector:
-    any_of: *id008
+    any_of: *id016
 - title: Ввести логин по кнопкам Gboard
   block_id: b4_shop_vault_login
   block_title: 🌐 Адаптивный вход (automationexercise.com)
@@ -595,7 +771,7 @@ steps:
   action: human_type
   timeout_ms: 12000
   selector:
-    any_of: *id008
+    any_of: *id016
   text: '{{b4_shop_vault_login__login}}'
   post_check:
     require_editable: true
@@ -644,10 +820,10 @@ steps:
   action: scroll_to_element
   optional: true
   direction: up
-  max_swipes: 4
+  max_swipes: 2
   distance_ratio: 0.34
   selector:
-    any_of: &id009
+    any_of: &id017
     - resource_id: login-button
     - class_name: android.widget.Button
       text: Login
@@ -661,7 +837,7 @@ steps:
   action: human_tap
   timeout_ms: 8000
   selector:
-    any_of: *id009
+    any_of: *id017
 - title: Проверить успешный вход (automationexercise.com)
   block_id: b4_shop_vault_login
   block_title: 🌐 Адаптивный вход (automationexercise.com)
@@ -675,4 +851,4 @@ steps:
   action: assert_element
   timeout_ms: 18000
   selector:
-    any_of: *id010
+    any_of: *id018

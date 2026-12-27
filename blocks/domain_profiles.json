@@ -87,6 +87,10 @@
         },
         {
           "class_name": "android.widget.EditText",
+          "content_desc": "Телефон или электронный адрес"
+        },
+        {
+          "class_name": "android.widget.EditText",
           "content_desc": "Email or phone"
         },
         {
@@ -117,9 +121,19 @@
           "resource_id": "Passwd"
         },
         {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Введите пароль"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Enter your password"
+        },
+        {
+          "class_name": "android.widget.EditText",
           "text_contains": "Введите пароль"
         },
         {
+          "class_name": "android.widget.EditText",
           "text_contains": "Enter your password"
         },
         {
@@ -127,6 +141,12 @@
         },
         {
           "content_desc": "Enter your password"
+        },
+        {
+          "text_contains": "Введите пароль"
+        },
+        {
+          "text_contains": "Enter your password"
         }
       ],
       "submit_button_selectors": [
@@ -163,7 +183,7 @@
         }
       ],
       "step_overrides": {},
-      "updated_at_ms": 1798139304634
+      "updated_at_ms": 1798370000000
     },
     "proton.me": {
       "domain": "proton.me",
@@ -312,6 +332,14 @@
       "password_input_selectors": [
         {
           "resource_id": "passp-field-passwd"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "content_desc": "Введите пароль"
+        },
+        {
+          "class_name": "android.widget.EditText",
+          "text_contains": "Введите пароль"
         },
         {
           "text_contains": "Введите пароль"

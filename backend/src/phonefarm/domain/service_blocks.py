@@ -377,12 +377,20 @@ def _build_adaptive_web_login_steps(
     domain = normalize_service_domain(raw_url)
     profile = _resolve_domain_profile(raw_url, entity_vault)
     auth_mode = (block.params.get("auth_mode") or "safe_adaptive_probe").strip()
-    is_full_auth = auth_mode == "full_or_ask_operator"
+    raw_password = block.params.get("password", "")
+    has_explicit_password = raw_password.strip().lower() not in (
+        "",
+        "введитепарольвдашборде",
+        "changeme",
+        "<password>",
+    )
+    is_full_auth = auth_mode == "full_or_ask_operator" or (
+        auth_mode == "safe_adaptive_probe" and has_explicit_password
+    )
 
     raw_login = block.params.get("login", "").strip()
     if not is_full_auth and not raw_login:
         raw_login = f"zia.probe@{domain}"
-    raw_password = block.params.get("password", "")
 
     url_var = _allocate_var(
         variables,
@@ -456,10 +464,31 @@ def _build_adaptive_web_login_steps(
 
     steps: list[dict[str, Any]] = [open_step]
 
-    # Entry branch: if login field is already visible -> straight to wait/type;
-    # if portal homepage has "Войти / Sign in" button -> click it first.
+    # Entry branch: handles active session, direct login input, Account Chooser saved card,
+    # Account Chooser "Use another account", and portal homepage "Войти / Sign in" button.
     entry_cases: list[dict[str, Any]] = []
     need_logout_step = False
+    saved_account_next_step = (
+        (f"{p}__wait_password" if profile.two_step_flow else f"{p}__type_password")
+        if is_full_auth
+        else f"{p}__verify_probe_stage"
+    )
+    saved_account_selector: dict[str, Any] = {
+        "any_of": [
+            {"text_contains": login_ref},
+            {"content_desc": login_ref},
+        ]
+    }
+    use_another_account_selector: dict[str, Any] = {
+        "any_of": [
+            {"text_contains": "Использовать другой аккаунт"},
+            {"text_contains": "Use another account"},
+            {"text_contains": "Войти в другой аккаунт"},
+            {"text_contains": "Другой аккаунт"},
+            {"text_contains": "Сменить аккаунт"},
+        ]
+    }
+
     if is_full_auth and profile.logged_in_selectors:
         if block.session_policy == "skip_if_active":
             entry_cases.append(
@@ -486,6 +515,20 @@ def _build_adaptive_web_login_steps(
                 "goto": f"{p}__type_login",
             }
         )
+    entry_cases.append(
+        {
+            "label": "Аккаунт уже в списке выбора -> Выбрать карточку",
+            "selector": saved_account_selector,
+            "goto": f"{p}__tap_saved_account",
+        }
+    )
+    entry_cases.append(
+        {
+            "label": "Список других аккаунтов -> «Использовать другой аккаунт»",
+            "selector": use_another_account_selector,
+            "goto": f"{p}__tap_use_another_account",
+        }
+    )
     if profile.entry_login_button_selectors:
         entry_cases.append(
             {
@@ -501,7 +544,7 @@ def _build_adaptive_web_login_steps(
                 **_meta(f"Развилка экрана {domain}"),
                 "id": f"{p}__branch_entry",
                 "action": "branch_on_element",
-                "timeout_ms": 1600,
+                "timeout_ms": 2600,
                 "cases": entry_cases,
                 "default_goto": f"{p}__wait_login_input",
                 "default_label": "Ожидание поля логина",
@@ -526,6 +569,28 @@ def _build_adaptive_web_login_steps(
                     },
                 }
             )
+        steps.extend(
+            [
+                {
+                    **_meta("Выбрать сохранённую карточку аккаунта"),
+                    "id": f"{p}__tap_saved_account",
+                    "action": "human_tap",
+                    "branch_only": True,
+                    "next_step_id": saved_account_next_step,
+                    "timeout_ms": 6000,
+                    "selector": saved_account_selector,
+                },
+                {
+                    **_meta("Нажать «Использовать другой аккаунт»"),
+                    "id": f"{p}__tap_use_another_account",
+                    "action": "human_tap",
+                    "branch_only": True,
+                    "next_step_id": f"{p}__wait_login_input",
+                    "timeout_ms": 6000,
+                    "selector": use_another_account_selector,
+                },
+            ]
+        )
         if profile.entry_login_button_selectors:
             steps.append(
                 {
@@ -579,7 +644,16 @@ def _build_adaptive_web_login_steps(
                     "selector": {"any_of": profile.next_button_selectors},
                 }
             )
-            probe_verify_candidates = list(profile.password_input_selectors) + [
+            probe_pwd_selectors = [
+                sel
+                for sel in profile.password_input_selectors
+                if sel != {"class_name": "android.widget.EditText"}
+            ]
+            probe_verify_candidates = probe_pwd_selectors + [
+                {"text_contains": "Введите пароль"},
+                {"text_contains": "Enter your password"},
+                {"text_contains": "Показывать пароль"},
+                {"text_contains": "Show password"},
                 {"text_contains": "Пароль"},
                 {"text_contains": "Password"},
                 {"text_contains": "Код"},
@@ -589,7 +663,6 @@ def _build_adaptive_web_login_steps(
                 {"text_contains": "Couldn't find"},
                 {"text_contains": "Такого аккаунта"},
                 {"text_contains": "Создать"},
-                {"class_name": "android.widget.EditText"},
             ]
         else:
             probe_verify_candidates = list(profile.password_input_selectors) + list(
@@ -628,6 +701,12 @@ def _build_adaptive_web_login_steps(
                     },
                 ]
             )
+        type_password_selectors = list(profile.password_input_selectors)
+        if (
+            profile.two_step_flow
+            and {"class_name": "android.widget.EditText"} not in type_password_selectors
+        ):
+            type_password_selectors.append({"class_name": "android.widget.EditText"})
         steps.extend(
             [
                 {
@@ -635,7 +714,7 @@ def _build_adaptive_web_login_steps(
                     "id": f"{p}__type_password",
                     "action": "human_type",
                     "timeout_ms": 12000,
-                    "selector": {"any_of": profile.password_input_selectors},
+                    "selector": {"any_of": type_password_selectors},
                     "text": pass_ref,
                     "post_check": {"require_editable": True},
                 },
@@ -1520,6 +1599,66 @@ def _build_service_action_steps(
 
     # 2. Google Account (accounts.google.com)
     if svc.id == "google_account" and act.id == "login":
+        g_after_email_step = (
+            f"{p}__ai_check_pwd_or_gate" if block.ai_enabled else f"{p}__branch_pwd_or_captcha"
+        )
+        g_email_input_sel: list[dict[str, Any]] = [
+            {"resource_id": "identifierId"},
+            {
+                "class_name": "android.widget.EditText",
+                "content_desc": "Телефон или адрес эл. почты",
+            },
+            {"content_desc": "Телефон или электронный адрес"},
+            {"content_desc": "Email or phone"},
+        ]
+        g_saved_card_sel: dict[str, Any] = {
+            "any_of": [
+                {"text_contains": resolved_vars["google_email"]},
+                {"content_desc": resolved_vars["google_email"]},
+            ]
+        }
+        g_use_another_sel: dict[str, Any] = {
+            "any_of": [
+                {"text_contains": "Использовать другой аккаунт"},
+                {"text_contains": "Use another account"},
+                {"text_contains": "Другой аккаунт"},
+            ]
+        }
+        g_entry_cases: list[dict[str, Any]] = []
+        if block.session_policy == "skip_if_active":
+            g_entry_cases.append(
+                {
+                    "label": "Сессия Google уже активна -> Пропустить вход",
+                    "selector": {
+                        "any_of": [
+                            {"text_contains": "Добро пожаловать"},
+                            {"text_contains": "Welcome"},
+                            {"text_contains": "Аккаунт Google"},
+                            {"text_contains": "Google Account"},
+                        ]
+                    },
+                    "goto": f"{p}__verify_google",
+                }
+            )
+        g_entry_cases.extend(
+            [
+                {
+                    "label": "Поле Email уже открыто",
+                    "selector": {"any_of": g_email_input_sel},
+                    "goto": f"{p}__type_identifier",
+                },
+                {
+                    "label": "Карточка аккаунта в списке выбора -> Выбрать",
+                    "selector": g_saved_card_sel,
+                    "goto": f"{p}__tap_saved_google_account",
+                },
+                {
+                    "label": "Список чужих аккаунтов -> «Использовать другой аккаунт»",
+                    "selector": g_use_another_sel,
+                    "goto": f"{p}__tap_use_another_google_account",
+                },
+            ]
+        )
         g_steps: list[dict[str, Any]] = [
             {
                 **_meta("Открыть Google Вход (AddSession)", domain="google.com"),
@@ -1529,17 +1668,38 @@ def _build_service_action_steps(
                 "screen_hint": resolved_vars["google_login_url"],
             },
             {
+                **_meta("Развилка экрана входа / выбора аккаунта Google", domain="google.com"),
+                "id": f"{p}__branch_google_entry",
+                "action": "branch_on_element",
+                "timeout_ms": 2800,
+                "cases": g_entry_cases,
+                "default_goto": f"{p}__wait_identifier",
+                "default_label": "Ожидание поля Email",
+            },
+            {
+                **_meta("Выбрать сохранённый аккаунт Google из списка", domain="google.com"),
+                "id": f"{p}__tap_saved_google_account",
+                "action": "human_tap",
+                "branch_only": True,
+                "next_step_id": g_after_email_step,
+                "timeout_ms": 6000,
+                "selector": g_saved_card_sel,
+            },
+            {
+                **_meta("Нажать «Использовать другой аккаунт»", domain="google.com"),
+                "id": f"{p}__tap_use_another_google_account",
+                "action": "human_tap",
+                "branch_only": True,
+                "next_step_id": f"{p}__wait_identifier",
+                "timeout_ms": 6000,
+                "selector": g_use_another_sel,
+            },
+            {
                 **_meta("Дождаться поля Email / Телефона", domain="google.com"),
                 "id": f"{p}__wait_identifier",
                 "action": "wait_for_element",
                 "timeout_ms": 20000,
-                "selector": {
-                    "any_of": [
-                        {"resource_id": "identifierId"},
-                        {"content_desc": "Телефон или электронный адрес"},
-                        {"content_desc": "Email or phone"},
-                    ]
-                },
+                "selector": {"any_of": g_email_input_sel},
             },
             {
                 **_meta("Ввести Email Google по Gboard", domain="google.com"),
@@ -1643,8 +1803,27 @@ def _build_service_action_steps(
                     "selector": {
                         "any_of": [
                             {"resource_id": "Passwd"},
+                            {
+                                "class_name": "android.widget.EditText",
+                                "content_desc": "Введите пароль",
+                            },
+                            {
+                                "class_name": "android.widget.EditText",
+                                "content_desc": "Enter your password",
+                            },
+                            {
+                                "class_name": "android.widget.EditText",
+                                "text_contains": "Введите пароль",
+                            },
+                            {
+                                "class_name": "android.widget.EditText",
+                                "text_contains": "Enter your password",
+                            },
                             {"content_desc": "Введите пароль"},
                             {"content_desc": "Enter your password"},
+                            {"text_contains": "Введите пароль"},
+                            {"text_contains": "Enter your password"},
+                            {"class_name": "android.widget.EditText"},
                         ]
                     },
                     "text": resolved_vars["google_password"],
