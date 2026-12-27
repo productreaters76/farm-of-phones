@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
   AiDecisionRecord,
   BlockFaultPolicy,
+  ChatRequestedMode,
   ConditionKind,
   ExecutionModulesSnapshot,
   GraphOrientation,
@@ -9,6 +10,7 @@ import type {
   NodePositionMap,
   PipelineBlock,
   RunState,
+  ScenarioChatMessageDto,
   ScenarioCoachAdvice,
   ScenarioGraphDto,
   ScenarioPresetSpec,
@@ -23,6 +25,10 @@ import {
   edgeStrokeColor,
   type PositionedGraphNode,
 } from "../utils/scenarioGraphLayout";
+import {
+  ScenarioChatPopover,
+  type ScenarioChatSubmitOptions,
+} from "./ScenarioChatPopover";
 import { generateFreshUniqueEmail } from "./ScratchScenarioBuilder";
 
 const VARIABLE_LABELS_RU: Record<string, string> = {
@@ -86,6 +92,12 @@ interface Props {
   aiGeneratorOpen: boolean;
   onSetAiGeneratorOpen: (open: boolean) => void;
   onGenerateWithAi: (prompt: string, presetId?: string | null) => Promise<void>;
+  chatSessionId?: string | null;
+  chatMessages?: ScenarioChatMessageDto[];
+  chatMode?: ChatRequestedMode;
+  onChangeChatMode?: (mode: ChatRequestedMode) => void;
+  onNewChatSession?: () => void;
+  onSubmitChat?: (opts: ScenarioChatSubmitOptions) => Promise<void>;
   aiGenerating: boolean;
   aiSummaryNotice: string | null;
   coachOpen?: boolean;
@@ -150,6 +162,12 @@ export const ScenarioFlowCanvas: React.FC<Props> = ({
   aiGeneratorOpen,
   onSetAiGeneratorOpen,
   onGenerateWithAi,
+  chatSessionId = null,
+  chatMessages = [],
+  chatMode = "auto",
+  onChangeChatMode,
+  onNewChatSession,
+  onSubmitChat,
   aiGenerating,
   aiSummaryNotice,
   coachOpen = false,
@@ -181,9 +199,6 @@ export const ScenarioFlowCanvas: React.FC<Props> = ({
 
   const [paletteServiceId, setPaletteServiceId] = useState<string>("adaptive_web_login");
   const [paletteActionId, setPaletteActionId] = useState<string>("adaptive_login");
-
-  const [aiPrompt, setAiPrompt] = useState<string>("");
-  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
 
   const dragRef = useRef<{
     mode: "none" | "pan" | "node";
@@ -1358,9 +1373,9 @@ export const ScenarioFlowCanvas: React.FC<Props> = ({
           </aside>
         )}
 
-        {!coachOpen && (aiSummaryNotice || latestAiDecision) && (
+        {!coachOpen && ((!aiGeneratorOpen && aiSummaryNotice) || latestAiDecision) && (
           <div className="make-canvas-toast">
-            {aiSummaryNotice && (
+            {!aiGeneratorOpen && aiSummaryNotice && (
               <div className="make-ai-summary-line">✨ {aiSummaryNotice}</div>
             )}
             {latestAiDecision && (
@@ -1994,90 +2009,28 @@ export const ScenarioFlowCanvas: React.FC<Props> = ({
         )}
 
         {aiGeneratorOpen && (
-          <div
-            className="make-ai-generator-popover"
-            role="dialog"
-            aria-label="AI Генератор сценариев Grok"
-          >
-            <div className="make-popover-head">
-              <div>
-                <strong>
-                  ✨ Создать сценарий с AI ({aiModules?.ai_model ?? "grok-4.7"})
-                </strong>
-                <div className="popover-sub">
-                  Выберите готовый пресет или опишите задачу своими словами — модули
-                  и поля заполнятся сами
-                </div>
-              </div>
-              <button
-                type="button"
-                className="mini-action-btn"
-                onClick={() => onSetAiGeneratorOpen(false)}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="make-popover-body">
-              {presets.length > 0 && (
-                <div className="ai-presets-grid">
-                  {presets.map((pr) => (
-                    <button
-                      key={pr.id}
-                      type="button"
-                      className={`ai-preset-chip ${
-                        selectedPresetId === pr.id ? "active" : ""
-                      }`}
-                      onClick={() => {
-                        setSelectedPresetId(pr.id);
-                        setAiPrompt(pr.sample_prompt_ru);
-                      }}
-                    >
-                      <span>
-                        {pr.icon} <strong>{pr.title_ru}</strong>
-                      </span>
-                      <small>{pr.description_ru}</small>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <textarea
-                rows={3}
-                value={aiPrompt}
-                onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="Опишите сценарий для Grok (например: прогони адаптивный вход по сервисам google.com, ya.ru, proton.me и войди в магазин)..."
-              />
-
-              <div className="inline-actions">
-                <button
-                  type="button"
-                  data-testid="submit-ai-generate-btn"
-                  className="btn btn-primary"
-                  disabled={aiGenerating || (!aiPrompt.trim() && !selectedPresetId)}
-                  onClick={() => {
-                    void onGenerateWithAi(aiPrompt, selectedPresetId);
-                  }}
-                >
-                  {aiGenerating
-                    ? "⏳ Grok собирает модули..."
-                    : "✨ Сгенерировать на Canvas"}
-                </button>
-                {selectedPresetId && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-compact"
-                    disabled={aiGenerating}
-                    onClick={() => {
-                      void onGenerateWithAi("", selectedPresetId);
-                    }}
-                  >
-                    ⚡ Вставить пресет мгновенно
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+          <ScenarioChatPopover
+            aiModel={aiModules?.ai_model ?? "grok-4.7"}
+            presets={presets}
+            sessionId={chatSessionId}
+            messages={chatMessages}
+            mode={chatMode}
+            onChangeMode={(nextMode) => onChangeChatMode?.(nextMode)}
+            onNewSession={() => onNewChatSession?.()}
+            onSubmitChat={
+              onSubmitChat ??
+              (async (opts) => {
+                await onGenerateWithAi(opts.prompt, opts.presetId);
+              })
+            }
+            onRestoreBlocks={(restored) => {
+              markCanvasIdleOnEdit();
+              onChangeBlocks(restored);
+            }}
+            onClose={() => onSetAiGeneratorOpen(false)}
+            submitting={aiGenerating}
+            hasDevice={hasDevice}
+          />
         )}
 
         {/* Make.com Floating Bottom Control Dock */}
@@ -2146,9 +2099,9 @@ export const ScenarioFlowCanvas: React.FC<Props> = ({
                 onSetAddModuleOpen(false);
                 onSetAiGeneratorOpen(!aiGeneratorOpen);
               }}
-              title="Создать или изменить сценарий по промпту Grok AI"
+              title="Открыть Чат-архитектор сценариев AI (создание и пересоздание налету)"
             >
-              ✨ AI Промпт
+              💬 Чат-архитектор AI
             </button>
 
             {activeRun && !isVisuallyReset && (

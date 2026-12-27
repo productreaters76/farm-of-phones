@@ -17,6 +17,8 @@
 - [20_DOCS_AI_DYNAMIC_CONDITIONS_AND_AUTONOMOUS_RUN_NOTES.md](../artifacts/20_DOCS_AI_DYNAMIC_CONDITIONS_AND_AUTONOMOUS_RUN_NOTES.md)
 - [23_UBUNTU_OFFICE_STAND_AND_PASSWORD_AUTH_REPORT.md](../artifacts/23_UBUNTU_OFFICE_STAND_AND_PASSWORD_AUTH_REPORT.md)
 - [24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md](../artifacts/24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md)
+- [25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md](../artifacts/25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md)
+- [26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md](../artifacts/26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md)
 
 
 ---
@@ -150,23 +152,24 @@
 ## Очередь последовательных задач v2.0: PostgreSQL, Универсальная Авторизация/Действия, База Знаний LLM и Чат-Архитектор Сценариев Налету (`2026-12-27`)
 
 ### [x] Трек 12 (`Задача 1/5`): `track_12_postgresql_migration_and_unified_vault_20261227` — Переход с SQLite на PostgreSQL (`phonefarm-postgres` `127.0.0.1:5439`) и полный перенос всех данных, опыта LLM и всех аккаунтов в БД
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (PostgreSQL 17 127.0.0.1:5439, 5 аккаунтов, 68 записей опыта LLM, 2026-12-27)`
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (6412aa7, PostgreSQL 17 127.0.0.1:5439, 5 аккаунтов, 68 записей опыта LLM, 2026-12-27)`
 - **Спецификация и план:** [spec.md](./tracks/track_12_postgresql_migration_and_unified_vault_20261227/spec.md) | [plan.md](./tracks/track_12_postgresql_migration_and_unified_vault_20261227/plan.md)
 
 ### [x] Трек 13 (`Задача 2/5`): `track_13_universal_any_form_auth_and_registration_20261227` — Единый универсальный блок регистрации и входа для ЛЮБОЙ формы без привязки к CMS (`universal_web_auth` + автопринятие решений системой после отправки)
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (universal_web_auth: auto/register/login + PostgreSQL + AI-реакция, 2026-12-27)`
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (41d081f, universal_web_auth: auto/register/login + PostgreSQL + AI-реакция, 2026-12-27)`
 - **Спецификация и план:** [spec.md](./tracks/track_13_universal_any_form_auth_and_registration_20261227/spec.md) | [plan.md](./tracks/track_13_universal_any_form_auth_and_registration_20261227/plan.md)
 
 ### [x] Трек 14 (`Задача 3/5`): `track_14_configurable_action_object_and_loops_20261227` — Единый конфигурируемый объект действий (`universal_interaction`: лайк вкл/выкл, рилсы/поток `x100` в цикле FSM, реакции, статьи, комментарии, заполнение профиля, обход страниц сайта)
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (LoopGateStep FSM x100 + ConfigurableActionSpec ВКЛ/ВЫКЛ, 2026-12-27)`
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (f84e9c5, LoopGateStep FSM x100 + ConfigurableActionSpec ВКЛ/ВЫКЛ, 2026-12-27)`
 - **Спецификация и план:** [spec.md](./tracks/track_14_configurable_action_object_and_loops_20261227/spec.md) | [plan.md](./tracks/track_14_configurable_action_object_and_loops_20261227/plan.md)
 
 ### [x] Трек 15 (`Задача 4/5`): `track_15_system_knowledge_base_for_llm_scenario_prompts_20261227` — Полная структурированная База Знаний о системе PhoneFarm для эталонного построения промптов LLM (`PhoneFarmKnowledgeBase`)
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (PhoneFarmKnowledgeBase v2.0 + артефакт 25 + PostgreSQL-контекст без утечки секретов, 2026-12-27)`
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (57ebda1, PhoneFarmKnowledgeBase v2.0 + артефакт 25 + PostgreSQL-контекст без утечки секретов, 2026-12-27)`
 - **Спецификация, план и документ:** [spec.md](./tracks/track_15_system_knowledge_base_for_llm_scenario_prompts_20261227/spec.md) | [plan.md](./tracks/track_15_system_knowledge_base_for_llm_scenario_prompts_20261227/plan.md) | [25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md](../artifacts/25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md)
 
-### [ ] Трек 16 (`Задача 5/5`): `track_16_interactive_chat_scenario_architect_on_the_fly_20261227` — Интерактивный Чат-модуль создания, доработки и пересоздания сценариев налету (`ChatScenarioArchitect` + PostgreSQL история чатов + UI в Make Studio)
-- **Статус:** `ОЖИДАЕТ ЗАВЕРШЕНИЯ ТРЕКА 15`
+### [x] Трек 16 (`Задача 5/5`): `track_16_interactive_chat_scenario_architect_on_the_fly_20261227` — Интерактивный Чат-модуль создания, доработки и пересоздания сценариев налету (`ChatScenarioArchitect` + PostgreSQL история чатов + UI в Make Studio)
+- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (ChatScenarioArchitect + ScenarioChatStore PG + ScenarioChatPopover + живая grok-4.7, 2026-12-27)`
+- **Спецификация, план и сводный отчёт:** [spec.md](./tracks/track_16_interactive_chat_scenario_architect_on_the_fly_20261227/spec.md) | [plan.md](./tracks/track_16_interactive_chat_scenario_architect_on_the_fly_20261227/plan.md) | [26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md](../artifacts/26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md)
 
 ### [ ] Финальный общий этап (Ступень 4): Выкат на боевой стенд Ubuntu `10.10.31.244` и живая приёмка на физическом `Google Pixel 10a`
 - Выполняется одной раскаткой `./scripts/deploy_to_stand.sh um1@10.10.31.244`, когда появится сетевой доступ к офисному стенду.

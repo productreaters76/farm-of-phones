@@ -1,0 +1,332 @@
+import React, { useEffect, useRef, useState } from "react";
+import type {
+  ChatRequestedMode,
+  PipelineBlock,
+  ScenarioChatMessageDto,
+  ScenarioPresetSpec,
+} from "../types/protocol";
+
+export interface ScenarioChatSubmitOptions {
+  prompt: string;
+  mode: ChatRequestedMode;
+  presetId?: string | null;
+  autoStartRun?: boolean;
+}
+
+interface Props {
+  aiModel: string;
+  presets: ScenarioPresetSpec[];
+  sessionId: string | null;
+  messages: ScenarioChatMessageDto[];
+  mode: ChatRequestedMode;
+  onChangeMode: (mode: ChatRequestedMode) => void;
+  onNewSession: () => void;
+  onSubmitChat: (opts: ScenarioChatSubmitOptions) => Promise<void>;
+  onRestoreBlocks: (blocks: PipelineBlock[]) => void;
+  onClose: () => void;
+  submitting: boolean;
+  hasDevice: boolean;
+}
+
+const HANDS_FREE_QUICK_PROMPTS: Array<{
+  id: string;
+  label_ru: string;
+  prompt_ru: string;
+}> = [
+  {
+    id: "hf_tiktok_100",
+    label_ru: "🎵 TikTok: 100 рилсов + лайк каждого",
+    prompt_ru:
+      "Хочу зайти в сервис TikTok, посмотреть 100 рилсов и пролайкать каждый из них",
+  },
+  {
+    id: "hf_reg_article_comment",
+    label_ru: "📝 Сайт: регистрация + статья + коммент",
+    prompt_ru:
+      "Хочу зарегистрироваться на сайте https://blog.example.org, прочитать последнюю статью и оставить комментарий: Отличный и полезный материал!",
+  },
+  {
+    id: "hf_profile_explore",
+    label_ru: "👤 Сайт: вход + профиль + обход страниц",
+    prompt_ru:
+      "Хочу зайти на сайт https://portal.example.org, заполнить свой профиль, а затем пройтись по страницам и посмотреть что есть на сайте",
+  },
+];
+
+const MODE_LABELS_RU: Record<string, string> = {
+  create: "Создание",
+  refine: "Доработка",
+  recreate: "Пересоздание",
+};
+
+export const ScenarioChatPopover: React.FC<Props> = ({
+  aiModel,
+  presets,
+  sessionId,
+  messages,
+  mode,
+  onChangeMode,
+  onNewSession,
+  onSubmitChat,
+  onRestoreBlocks,
+  onClose,
+  submitting,
+  hasDevice,
+}) => {
+  const [prompt, setPrompt] = useState<string>("");
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
+  const feedEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (
+      feedEndRef.current &&
+      typeof feedEndRef.current.scrollIntoView === "function"
+    ) {
+      feedEndRef.current.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [messages.length]);
+
+  const triggerSubmit = async (autoStartRun: boolean, overridePrompt?: string) => {
+    const effectivePrompt =
+      overridePrompt !== undefined ? overridePrompt : prompt;
+    if (submitting || (!effectivePrompt.trim() && !selectedPresetId)) {
+      return;
+    }
+    await onSubmitChat({
+      prompt: effectivePrompt,
+      mode,
+      presetId: selectedPresetId,
+      autoStartRun,
+    });
+    setPrompt("");
+    setSelectedPresetId(null);
+  };
+
+  return (
+    <div
+      className="make-ai-generator-popover make-scenario-chat-popover"
+      data-testid="scenario-chat-dialog"
+      role="dialog"
+      aria-label="Чат-архитектор сценариев AI"
+    >
+      <div className="make-popover-head">
+        <div>
+          <strong>
+            💬 Чат-архитектор сценариев ({aiModel || "grok-4.7"})
+          </strong>
+          <div className="popover-sub">
+            Создавайте сценарии на основе Базы Знаний, уточняйте шаги в диалоге
+            или пересоздавайте и запускайте налету
+            {sessionId ? ` · сессия ${sessionId.slice(0, 12)}` : ""}
+          </div>
+        </div>
+        <div className="inline-actions">
+          <button
+            type="button"
+            data-testid="chat-new-session-btn"
+            className="mini-action-btn"
+            disabled={submitting}
+            onClick={() => {
+              setPrompt("");
+              setSelectedPresetId(null);
+              onNewSession();
+            }}
+            title="Начать новый чистый диалог создания сценария"
+          >
+            + Новый диалог
+          </button>
+          <button
+            type="button"
+            className="mini-action-btn"
+            onClick={onClose}
+            aria-label="Закрыть чат-архитектор"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <div className="make-popover-body">
+        <div className="scenario-chat-toolbar">
+          <div className="scenario-chat-mode-pills" role="group" aria-label="Режим диалога">
+            <button
+              type="button"
+              data-testid="chat-mode-auto"
+              className={`chat-mode-pill ${mode !== "recreate" ? "active" : ""}`}
+              onClick={() => onChangeMode("auto")}
+            >
+              💬 Авто (создание / правка текущего)
+            </button>
+            <button
+              type="button"
+              data-testid="chat-mode-recreate"
+              className={`chat-mode-pill ${mode === "recreate" ? "active" : ""}`}
+              onClick={() => onChangeMode("recreate")}
+            >
+              🔄 Пересоздать с нуля
+            </button>
+          </div>
+        </div>
+
+        <div className="scenario-chat-quick-strip">
+          {HANDS_FREE_QUICK_PROMPTS.map((qp) => (
+            <button
+              key={qp.id}
+              type="button"
+              className="chat-quick-chip"
+              onClick={() => {
+                setSelectedPresetId(null);
+                setPrompt(qp.prompt_ru);
+              }}
+            >
+              {qp.label_ru}
+            </button>
+          ))}
+        </div>
+
+        {presets.length > 0 && messages.length === 0 && (
+          <div className="ai-presets-grid">
+            {presets.map((pr) => (
+              <button
+                key={pr.id}
+                type="button"
+                className={`ai-preset-chip ${
+                  selectedPresetId === pr.id ? "active" : ""
+                }`}
+                onClick={() => {
+                  setSelectedPresetId(pr.id);
+                  setPrompt(pr.sample_prompt_ru);
+                }}
+              >
+                <span>
+                  {pr.icon} <strong>{pr.title_ru}</strong>
+                </span>
+                <small>{pr.description_ru}</small>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="scenario-chat-feed" data-testid="scenario-chat-feed">
+          {messages.length === 0 ? (
+            <div className="scenario-chat-empty">
+              Опишите желаемый сценарий своими словами (например:{" "}
+              <em>
+                «Зайди в TikTok, посмотри 100 рилсов и пролайкай каждый»
+              </em>{" "}
+              или{" "}
+              <em>
+                «Зарегистрируйся на сайте, прочитай последнюю статью и оставь
+                комментарий»
+              </em>
+              ). В следующих сообщениях можно менять любые параметры налету.
+            </div>
+          ) : (
+            messages.map((msg) => (
+              <div
+                key={msg.message_id}
+                className={`scenario-chat-bubble role-${msg.role}`}
+              >
+                <div className="scenario-chat-bubble-head">
+                  <strong>
+                    {msg.role === "user"
+                      ? "🧑 Вы"
+                      : `🤖 Архитектор (${msg.ai_model || aiModel || "grok-4.7"})`}
+                  </strong>
+                  <span className="chat-mode-tag">
+                    {MODE_LABELS_RU[msg.mode] ?? msg.mode}
+                    {msg.latency_ms !== null ? ` · ${msg.latency_ms} мс` : ""}
+                  </span>
+                </div>
+                <div className="scenario-chat-bubble-text">{msg.content_ru}</div>
+                {msg.changes_ru && msg.changes_ru.length > 0 && (
+                  <ul className="scenario-chat-changes">
+                    {msg.changes_ru.map((ch, idx) => (
+                      <li key={idx}>{ch}</li>
+                    ))}
+                  </ul>
+                )}
+                {msg.role === "assistant" && msg.blocks && msg.blocks.length > 0 && (
+                  <div className="scenario-chat-bubble-foot">
+                    <span className="meta-badge">
+                      {msg.scenario_name ? `${msg.scenario_name} · ` : ""}
+                      {msg.blocks.length} модул.
+                    </span>
+                    <button
+                      type="button"
+                      className="mini-action-btn"
+                      onClick={() => onRestoreBlocks(msg.blocks)}
+                      title="Применить эту версию модулей обратно на Canvas"
+                    >
+                      ↩ Вернуть версию
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+          <div ref={feedEndRef} />
+        </div>
+
+        <textarea
+          rows={2}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              void triggerSubmit(false);
+            }
+          }}
+          placeholder="Опишите сценарий для Grok (или напишите, что изменить в текущем сценарии налету)..."
+        />
+
+        <div className="inline-actions scenario-chat-actions">
+          <button
+            type="button"
+            data-testid="submit-ai-generate-btn"
+            className="btn btn-primary"
+            disabled={submitting || (!prompt.trim() && !selectedPresetId)}
+            onClick={() => {
+              void triggerSubmit(false);
+            }}
+          >
+            {submitting
+              ? "⏳ Архитектор обновляет граф..."
+              : messages.length > 0 && mode !== "recreate"
+                ? "✨ Применить к сценарию на Canvas"
+                : "✨ Сгенерировать на Canvas"}
+          </button>
+
+          <button
+            type="button"
+            data-testid="chat-generate-and-run-btn"
+            className="btn make-run-btn"
+            disabled={
+              !hasDevice || submitting || (!prompt.trim() && !selectedPresetId)
+            }
+            onClick={() => {
+              void triggerSubmit(true);
+            }}
+            title="Собрать или пересоздать сценарий и немедленно запустить на подключённом смартфоне (предыдущий активный прогон остановится автоматически)"
+          >
+            ⚡ Пересоздать и запустить налету
+          </button>
+
+          {selectedPresetId && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-compact"
+              disabled={submitting}
+              onClick={() => {
+                void triggerSubmit(false, "");
+              }}
+            >
+              ⚡ Вставить пресет
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

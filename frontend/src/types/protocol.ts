@@ -466,6 +466,68 @@ export interface AiGenerateScenarioResponse {
   detail: ScenarioDetail;
 }
 
+export type ScenarioArchitectMode = "create" | "refine" | "recreate";
+export type ChatRequestedMode = "auto" | ScenarioArchitectMode;
+
+export interface ScenarioChatMessageDto {
+  message_id: string;
+  role: "user" | "assistant";
+  mode: ScenarioArchitectMode;
+  content_ru: string;
+  changes_ru: string[];
+  blocks: PipelineBlock[];
+  scenario_name: string;
+  used_ai: boolean;
+  ai_model: string;
+  latency_ms: number | null;
+  created_at_ms: number;
+}
+
+export interface ScenarioChatSessionSummaryDto {
+  session_id: string;
+  title_ru: string;
+  device_id: string;
+  active_scenario_id: string;
+  message_count: number;
+  created_at_ms: number;
+  updated_at_ms: number;
+}
+
+export interface ScenarioChatSessionDetailDto {
+  session_id: string;
+  title_ru: string;
+  device_id: string;
+  active_scenario_id: string;
+  created_at_ms: number;
+  updated_at_ms: number;
+  messages: ScenarioChatMessageDto[];
+}
+
+export interface ScenarioChatRequest {
+  prompt: string;
+  session_id?: string | null;
+  mode?: ChatRequestedMode;
+  preset_id?: string | null;
+  current_blocks?: PipelineBlock[];
+  device_id?: string | null;
+  save_to_catalog?: boolean;
+  auto_start_run?: boolean;
+  delay_scale?: number;
+}
+
+export interface ScenarioChatTurnResponse {
+  session_id: string;
+  mode_used: ScenarioArchitectMode;
+  used_ai: boolean;
+  ai_model: string;
+  reply_ru: string;
+  changes_ru: string[];
+  latency_ms: number | null;
+  detail: ScenarioDetail;
+  messages: ScenarioChatMessageDto[];
+  started_run?: RunState | null;
+}
+
 export type RunStatus =
   | "running"
   | "paused"

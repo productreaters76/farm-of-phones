@@ -36,6 +36,14 @@ from phonefarm.ai.modules import (
     ModulePresetName,
     RuntimeModuleController,
 )
+from phonefarm.ai.scenario_chat import (
+    ChatScenarioArchitect,
+    ScenarioChatMessageDto,
+    ScenarioChatRequest,
+    ScenarioChatSessionDetailDto,
+    ScenarioChatSessionSummaryDto,
+    ScenarioChatStore,
+)
 from phonefarm.ai.scenario_generator import (
     AiGenerateScenarioRequest,
     AiScenarioGenerator,
@@ -132,6 +140,21 @@ class AiGenerateScenarioResponse(BaseModel):
     summary_ru: str
     latency_ms: int | None = None
     detail: ScenarioDetail
+
+
+class ScenarioChatTurnResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    mode_used: str
+    used_ai: bool
+    ai_model: str
+    reply_ru: str
+    changes_ru: list[str]
+    latency_ms: int | None = None
+    detail: ScenarioDetail
+    messages: list[ScenarioChatMessageDto]
+    started_run: RunState | None = None
 
 
 class AiCoachRequest(BaseModel):
@@ -377,6 +400,7 @@ def create_app(
     ai_generator_client: AiStructuredClient | None = None,
     entity_vault: EntityVaultDB | None = None,
     experience_store: LlmExperienceStore | None = None,
+    scenario_chat_store: ScenarioChatStore | None = None,
     registry: DeviceRegistry | None = None,
     run_manager: RunManager | None = None,
     quota_probe_transport: httpx.AsyncBaseTransport | None = None,
@@ -482,6 +506,19 @@ def create_app(
         knowledge_base=knowledge_base,
         entity_vault=active_entity_vault,
     )
+    active_chat_store = scenario_chat_store or ScenarioChatStore(
+        dsn=effective_pg_dsn or None,
+    )
+    chat_architect = ChatScenarioArchitect.from_settings(
+        settings=active_settings,
+        registry=service_registry,
+        knowledge_base=knowledge_base,
+        chat_store=active_chat_store,
+        module_controller=active_module_controller,
+        generator=scenario_generator,
+        entity_vault=active_entity_vault,
+        client=ai_generator_client,
+    )
 
     app = FastAPI(
         title="PhoneFarm Orchestrator Core",
@@ -549,6 +586,8 @@ def create_app(
     app.state.service_registry = service_registry
     app.state.knowledge_base = knowledge_base
     app.state.scenario_generator = scenario_generator
+    app.state.scenario_chat_store = active_chat_store
+    app.state.chat_architect = chat_architect
     app.state.ocr_engine = active_ocr
     app.state.apps_dir = active_apps_dir
 
@@ -847,6 +886,73 @@ def create_app(
     @app.get("/api/ai/knowledge-base")
     async def get_system_knowledge_base(device_id: str = "*") -> SystemKnowledgeSnapshot:
         return knowledge_base.snapshot(device_id=device_id)
+
+    @app.get("/api/ai/scenario-chat")
+    async def list_scenario_chat_sessions() -> list[ScenarioChatSessionSummaryDto]:
+        return active_chat_store.list_sessions()
+
+    @app.get("/api/ai/scenario-chat/{session_id}")
+    async def get_scenario_chat_session(session_id: str) -> ScenarioChatSessionDetailDto:
+        sess = active_chat_store.get_session(session_id)
+        if sess is None:
+            raise HTTPException(status_code=404, detail=f"Сессия чата «{session_id}» не найдена")
+        return sess
+
+    @app.delete("/api/ai/scenario-chat/{session_id}")
+    async def delete_scenario_chat_session(session_id: str) -> dict[str, Any]:
+        deleted = active_chat_store.delete_session(session_id)
+        return {"status": "ok", "deleted": deleted}
+
+    @app.post("/api/ai/scenario-chat")
+    async def post_scenario_chat_turn(req: ScenarioChatRequest) -> ScenarioChatTurnResponse:
+        try:
+            turn = await chat_architect.process_turn(req)
+        except ScenarioValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        if req.save_to_catalog or req.auto_start_run:
+            detail = catalog.upsert(turn.compiled.raw_text)
+        else:
+            detail = ScenarioCatalog._to_detail(
+                turn.compiled.scenario,
+                turn.compiled.raw_text,
+            )
+
+        started_run: RunState | None = None
+        if req.auto_start_run and req.device_id and active_registry.get(req.device_id) is not None:
+            for existing_run in active_run_manager.list_runs():
+                if existing_run.device_id == req.device_id and existing_run.status in (
+                    "running",
+                    "paused",
+                    "paused_operator",
+                ):
+                    with contextlib.suppress(Exception):
+                        await active_run_manager.stop_run(existing_run.run_id)
+            started_run = await active_run_manager.start_run(
+                device_id=req.device_id,
+                scenario=turn.compiled.scenario,
+                delay_scale=req.delay_scale,
+                replace_paused=True,
+            )
+
+        active_registry.publish_event(
+            {
+                "event": "ai.modules.updated",
+                "modules": active_module_controller.snapshot().model_dump(),
+            }
+        )
+        return ScenarioChatTurnResponse(
+            session_id=turn.session_id,
+            mode_used=turn.mode_used,
+            used_ai=turn.used_ai,
+            ai_model=turn.ai_model,
+            reply_ru=turn.reply_ru,
+            changes_ru=turn.changes_ru,
+            latency_ms=turn.latency_ms,
+            detail=detail,
+            messages=turn.messages,
+            started_run=started_run,
+        )
 
     @app.post("/api/ai/modules")
     async def update_ai_modules(req: UpdateModulesRequest) -> ExecutionModulesSnapshot:

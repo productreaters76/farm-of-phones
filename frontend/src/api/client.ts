@@ -15,6 +15,10 @@ import type {
   LlmUsageTelemetrySnapshot,
   ProvideRunCredentialsPayload,
   RunState,
+  ScenarioChatRequest,
+  ScenarioChatSessionDetailDto,
+  ScenarioChatSessionSummaryDto,
+  ScenarioChatTurnResponse,
   ScenarioCoachAdvice,
   ScenarioDetail,
   ScenarioGraphDto,
@@ -161,6 +165,26 @@ export const apiClient = {
 
   generateScenarioAi: (req: AiGenerateScenarioRequest) =>
     requestJson<AiGenerateScenarioResponse>("/api/blocks/generate-ai", {
+      method: "POST",
+      body: JSON.stringify(req),
+    }),
+
+  listScenarioChats: () =>
+    requestJson<ScenarioChatSessionSummaryDto[]>("/api/ai/scenario-chat"),
+
+  getScenarioChat: (sessionId: string) =>
+    requestJson<ScenarioChatSessionDetailDto>(
+      `/api/ai/scenario-chat/${encodeURIComponent(sessionId)}`
+    ),
+
+  deleteScenarioChat: (sessionId: string) =>
+    requestJson<{ status: string; deleted: boolean }>(
+      `/api/ai/scenario-chat/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE" }
+    ),
+
+  sendScenarioChat: (req: ScenarioChatRequest) =>
+    requestJson<ScenarioChatTurnResponse>("/api/ai/scenario-chat", {
       method: "POST",
       body: JSON.stringify(req),
     }),

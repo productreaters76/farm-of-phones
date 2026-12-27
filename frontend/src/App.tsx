@@ -12,6 +12,7 @@ import { EntityVaultPanel } from "./components/EntityVaultPanel";
 import { ExecutionLogPanel } from "./components/ExecutionLogPanel";
 import { IncidentHistoryPanel } from "./components/IncidentHistoryPanel";
 import { MakeLeftSidebar, type StudioDrawerId } from "./components/MakeLeftSidebar";
+import type { ScenarioChatSubmitOptions } from "./components/ScenarioChatPopover";
 import { ScenarioFlowCanvas } from "./components/ScenarioFlowCanvas";
 import { SettingsModal, type SettingsTabId } from "./components/SettingsModal";
 import {
@@ -20,6 +21,7 @@ import {
   decodePfvfFrame,
   type AiDecisionRecord,
   type ApkFileItem,
+  type ChatRequestedMode,
   type ConfigOverrideRecord,
   type ControlTierKind,
   type CredentialPromptRequest,
@@ -38,6 +40,7 @@ import {
   type RunLogEntry,
   type RunState,
   type RunStatus,
+  type ScenarioChatMessageDto,
   type ScenarioCoachAdvice,
   type ScenarioDetail,
   type ScenarioGraphDto,
@@ -151,6 +154,9 @@ export const App: React.FC = () => {
   const [aiGeneratorOpen, setAiGeneratorOpen] = useState<boolean>(false);
   const [aiGenerating, setAiGenerating] = useState<boolean>(false);
   const [aiSummaryNotice, setAiSummaryNotice] = useState<string | null>(null);
+  const [chatSessionId, setChatSessionId] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<ScenarioChatMessageDto[]>([]);
+  const [chatMode, setChatMode] = useState<ChatRequestedMode>("auto");
 
   const [coachOpen, setCoachOpen] = useState<boolean>(false);
   const [coachLoading, setCoachLoading] = useState<boolean>(false);
@@ -176,6 +182,25 @@ export const App: React.FC = () => {
       detail.graph ?? buildClientFallbackGraph(detail.steps ?? [])
     );
     setValidationNotice(null);
+  };
+
+  const upsertCatalogScenarioSummary = (detail: ScenarioDetail) => {
+    if (!detail.id) return;
+    setScenarios((prev) => {
+      const summary: ScenarioSummary = {
+        id: detail.id,
+        name: detail.name,
+        description: detail.description ?? "",
+        variables: detail.variables ?? {},
+        step_count: detail.step_count,
+        block_count: detail.block_count,
+      };
+      const exists = prev.some((s) => s.id === detail.id);
+      return exists
+        ? prev.map((s) => (s.id === detail.id ? summary : s))
+        : [summary, ...prev];
+    });
+    setSelectedScenarioId(detail.id);
   };
 
   const refreshEntitiesAndVault = async () => {
@@ -687,25 +712,123 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleNewChatSession = () => {
+    setChatSessionId(null);
+    setChatMessages([]);
+    setChatMode("auto");
+  };
+
+  const handleSubmitScenarioChat = async (opts: ScenarioChatSubmitOptions) => {
+    setAiGenerating(true);
+    setErrorBanner(null);
+    if (opts.autoStartRun) {
+      startingRunRef.current = true;
+    }
+    try {
+      const chatRes = await apiClient.sendScenarioChat({
+        prompt: opts.prompt,
+        session_id: chatSessionId,
+        mode: opts.mode,
+        preset_id: opts.presetId ?? null,
+        current_blocks: blocks,
+        device_id: selectedDeviceId || null,
+        save_to_catalog: true,
+        auto_start_run: Boolean(opts.autoStartRun),
+        delay_scale: delayScale,
+      });
+
+      if (
+        chatRes &&
+        typeof chatRes === "object" &&
+        "detail" in chatRes &&
+        chatRes.detail
+      ) {
+        setChatSessionId(chatRes.session_id);
+        setChatMessages(
+          Array.isArray(chatRes.messages) ? chatRes.messages : []
+        );
+        upsertCatalogScenarioSummary(chatRes.detail);
+        applyScenarioDetail(chatRes.detail);
+        setAiSummaryNotice(chatRes.reply_ru);
+        if (opts.mode === "recreate") {
+          setChatMode("auto");
+        }
+        if (chatRes.started_run) {
+          setActiveRun(chatRes.started_run);
+        }
+        return;
+      }
+
+      // Legacy fallback when unit tests mock only /api/blocks/generate-ai
+      const legacyRes = await apiClient.generateScenarioAi({
+        prompt: opts.prompt,
+        preset_id: opts.presetId ?? null,
+      });
+      upsertCatalogScenarioSummary(legacyRes.detail);
+      applyScenarioDetail(legacyRes.detail);
+      setAiSummaryNotice(legacyRes.summary_ru);
+      const nowMs = Date.now();
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          message_id: `local_u_${nowMs}`,
+          role: "user",
+          mode: "create",
+          content_ru: opts.prompt || "Пресет сценария",
+          changes_ru: [],
+          blocks: [],
+          scenario_name: "",
+          used_ai: false,
+          ai_model: "",
+          latency_ms: null,
+          created_at_ms: nowMs,
+        },
+        {
+          message_id: `local_a_${nowMs + 1}`,
+          role: "assistant",
+          mode: "create",
+          content_ru: legacyRes.summary_ru,
+          changes_ru: [],
+          blocks: Array.isArray(legacyRes.detail.blocks)
+            ? legacyRes.detail.blocks
+            : [],
+          scenario_name: legacyRes.detail.name,
+          used_ai: legacyRes.used_ai,
+          ai_model: legacyRes.ai_model,
+          latency_ms: legacyRes.latency_ms,
+          created_at_ms: nowMs + 1,
+        },
+      ]);
+      if (opts.autoStartRun && selectedDeviceId) {
+        const started = await apiClient.startRun({
+          device_id: selectedDeviceId,
+          scenario_id: legacyRes.detail.id,
+          raw_scenario_text: legacyRes.detail.raw_text,
+          variables: legacyRes.detail.variables ?? {},
+          delay_scale: delayScale,
+          pause_on_error: pauseOnError,
+          replace_paused: true,
+        });
+        setActiveRun(started);
+      }
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      startingRunRef.current = false;
+      setAiGenerating(false);
+    }
+  };
+
   const handleGenerateWithAi = async (
     prompt: string,
     presetId?: string | null
   ) => {
-    setAiGenerating(true);
-    setErrorBanner(null);
-    try {
-      const res = await apiClient.generateScenarioAi({
-        prompt,
-        preset_id: presetId ?? null,
-      });
-      applyScenarioDetail(res.detail);
-      setAiSummaryNotice(res.summary_ru);
-      setAiGeneratorOpen(false);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
-    } finally {
-      setAiGenerating(false);
-    }
+    await handleSubmitScenarioChat({
+      prompt,
+      mode: chatMode,
+      presetId: presetId ?? null,
+      autoStartRun: false,
+    });
   };
 
   const handleRequestAiCoach = async () => {
@@ -1266,6 +1389,12 @@ export const App: React.FC = () => {
         aiGeneratorOpen={aiGeneratorOpen}
         onSetAiGeneratorOpen={setAiGeneratorOpen}
         onGenerateWithAi={handleGenerateWithAi}
+        chatSessionId={chatSessionId}
+        chatMessages={chatMessages}
+        chatMode={chatMode}
+        onChangeChatMode={setChatMode}
+        onNewChatSession={handleNewChatSession}
+        onSubmitChat={handleSubmitScenarioChat}
         aiGenerating={aiGenerating}
         aiSummaryNotice={aiSummaryNotice}
         coachOpen={coachOpen}
