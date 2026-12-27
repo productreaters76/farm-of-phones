@@ -1,11 +1,12 @@
-"""Abstract DeviceDriver v1.1, DeviceProvider plugin contract, and DeviceSnapshot DTO."""
+"""Abstract DeviceDriver v1.2, DeviceProvider plugin contract, and DeviceSnapshot DTO."""
 
 from __future__ import annotations
 
 import abc
 import time
 import uuid
-from typing import Literal, Protocol
+from pathlib import Path
+from typing import Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict
 
@@ -35,7 +36,7 @@ class DeviceSnapshot(BaseModel):
 
 
 class DeviceProvider(Protocol):
-    """Frozen DAL v1.1 plugin boundary for Track A (virtual) and Track B (physical)."""
+    """Frozen DAL plugin boundary for Track A (virtual) and Track B (physical)."""
 
     @property
     def provider_kind(self) -> Literal["virtual", "physical"]: ...
@@ -43,6 +44,19 @@ class DeviceProvider(Protocol):
     def list_managed_device_ids(self) -> list[str]: ...
 
     async def shutdown(self) -> None: ...
+
+
+@runtime_checkable
+class ApkInstallerProvider(Protocol):
+    """Optional capability on DeviceProvider for installing `.apk` packages onto a device."""
+
+    async def install_apk(
+        self,
+        device_id: str,
+        apk_path: Path,
+        *,
+        grant_permissions: bool = True,
+    ) -> str: ...
 
 
 class DeviceDriver(abc.ABC):
@@ -81,6 +95,18 @@ class DeviceDriver(abc.ABC):
     async def launch_app(self, package: str, screen_hint: str = "") -> AckResponsePayload:
         """Launch target Android package or activity screen."""
 
+    async def stop_app(self, package: str, clear_data: bool = False) -> AckResponsePayload:
+        """Force-stop target Android package (and optionally clear its state)."""
+        return AckResponsePayload(
+            correlation_id=str(uuid.uuid4()),
+            status="ok",
+            duration_ms=5,
+        )
+
+    async def check_app_installed(self, package: str) -> bool:
+        """Return True if target Android package is currently installed on the device."""
+        return True
+
     @abc.abstractmethod
     async def request_hierarchy(self) -> ScreenHierarchyPayload:
         """Retrieve current normalized UI element tree from the device."""
@@ -94,7 +120,7 @@ class DeviceDriver(abc.ABC):
         """Execute character-by-character human typing sequence."""
 
     async def press_key(self, key: SystemKeyName) -> AckResponsePayload:
-        """Send a system navigation/action key (`back`, `enter`, `home`)."""
+        """Send a system navigation/action key (`back`, `enter`, `home`, `backspace`)."""
         return AckResponsePayload(
             correlation_id=str(uuid.uuid4()),
             status="ok",

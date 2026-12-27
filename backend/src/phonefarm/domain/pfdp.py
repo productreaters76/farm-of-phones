@@ -16,7 +16,7 @@ PFVF_MAGIC = b"PFVF"
 PFVF_HEADER_STRUCT = struct.Struct(">4sBHHQ")  # 4 + 1 + 2 + 2 + 8 = 17 bytes
 PFVF_HEADER_SIZE = PFVF_HEADER_STRUCT.size
 
-SystemKeyName = Literal["back", "enter", "home"]
+SystemKeyName = Literal["back", "enter", "home", "backspace"]
 
 
 class PfdpMessageType(StrEnum):
@@ -25,8 +25,11 @@ class PfdpMessageType(StrEnum):
     EVENT_DEVICE_HELLO = "event.device.hello"
     EVENT_DEVICE_HEARTBEAT = "event.device.heartbeat"
     EVENT_SCREEN_HIERARCHY = "event.screen.hierarchy"
+    EVENT_INPUT_TOUCH_FEEDBACK = "event.input.touch_feedback"
 
     COMMAND_APP_LAUNCH = "command.app.launch"
+    COMMAND_APP_STOP = "command.app.stop"
+    COMMAND_APP_CHECK_INSTALLED = "command.app.check_installed"
     COMMAND_SCREEN_REQUEST_HIERARCHY = "command.screen.request_hierarchy"
     COMMAND_INPUT_TOUCH_PATH = "command.input.touch_path"
     COMMAND_INPUT_TYPE_SEQUENCE = "command.input.type_sequence"
@@ -106,6 +109,7 @@ class UiNode(BaseModel):
     clickable: bool = False
     editable: bool = False
     focused: bool = False
+    checked: bool = False
     bounds: UiBounds
 
 
@@ -143,6 +147,25 @@ class TouchPathCommandPayload(BaseModel):
         return self
 
 
+class TouchFeedbackEventPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    gesture_kind: Literal["tap", "swipe", "long_press"] = "tap"
+    key_label: str = ""
+    fitts_delay_ms: int = Field(default=0, ge=0)
+    target_bounds: UiBounds | None = None
+    points: list[TouchPoint] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _validate_monotonic_timestamps(self) -> TouchFeedbackEventPayload:
+        last_t = -1
+        for point in self.points:
+            if point.t_offset_ms < last_t:
+                raise ValueError("TouchPoint timestamps must be monotonically non-decreasing")
+            last_t = point.t_offset_ms
+        return self
+
+
 class KeystrokeItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -171,6 +194,19 @@ class AppLaunchCommandPayload(BaseModel):
     intent_action: str = ""
 
 
+class AppStopCommandPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: str = Field(min_length=1)
+    clear_data: bool = False
+
+
+class AppCheckInstalledCommandPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: str = Field(min_length=1)
+
+
 class RequestHierarchyCommandPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -191,13 +227,17 @@ class AckResponsePayload(BaseModel):
     duration_ms: int = Field(default=0, ge=0)
     error_message: str | None = None
     hierarchy: ScreenHierarchyPayload | None = None
+    package_installed: bool | None = None
 
 
 PfdpPayloadModel = (
     DeviceHelloPayload
     | DeviceHeartbeatPayload
     | ScreenHierarchyPayload
+    | TouchFeedbackEventPayload
     | AppLaunchCommandPayload
+    | AppStopCommandPayload
+    | AppCheckInstalledCommandPayload
     | RequestHierarchyCommandPayload
     | TouchPathCommandPayload
     | TypeSequenceCommandPayload
@@ -210,7 +250,10 @@ _PAYLOAD_TYPE_MAP: dict[PfdpMessageType, type[BaseModel]] = {
     PfdpMessageType.EVENT_DEVICE_HELLO: DeviceHelloPayload,
     PfdpMessageType.EVENT_DEVICE_HEARTBEAT: DeviceHeartbeatPayload,
     PfdpMessageType.EVENT_SCREEN_HIERARCHY: ScreenHierarchyPayload,
+    PfdpMessageType.EVENT_INPUT_TOUCH_FEEDBACK: TouchFeedbackEventPayload,
     PfdpMessageType.COMMAND_APP_LAUNCH: AppLaunchCommandPayload,
+    PfdpMessageType.COMMAND_APP_STOP: AppStopCommandPayload,
+    PfdpMessageType.COMMAND_APP_CHECK_INSTALLED: AppCheckInstalledCommandPayload,
     PfdpMessageType.COMMAND_SCREEN_REQUEST_HIERARCHY: RequestHierarchyCommandPayload,
     PfdpMessageType.COMMAND_INPUT_TOUCH_PATH: TouchPathCommandPayload,
     PfdpMessageType.COMMAND_INPUT_TYPE_SEQUENCE: TypeSequenceCommandPayload,
@@ -262,7 +305,10 @@ def parse_pfdp_payload(envelope: PfdpEnvelope) -> PfdpPayloadModel:
             DeviceHelloPayload,
             DeviceHeartbeatPayload,
             ScreenHierarchyPayload,
+            TouchFeedbackEventPayload,
             AppLaunchCommandPayload,
+            AppStopCommandPayload,
+            AppCheckInstalledCommandPayload,
             RequestHierarchyCommandPayload,
             TouchPathCommandPayload,
             TypeSequenceCommandPayload,

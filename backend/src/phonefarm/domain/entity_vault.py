@@ -1,0 +1,661 @@
+"""Unified Entity & Credentials Database (`EntityVaultDB`) + Domain Profile Memory (Track 07).
+
+Each smartphone (`device_id`) is treated as a first-class entity in a persistent SQLite WAL
+database (`./data/phonefarm_entities.db`), holding isolated per-device service credentials
+`(device_id, service_domain)` and positive-feedback domain profiles (`google.com`, `ya.ru`,
+`proton.me`, `automationexercise.com`, etc.).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+def normalize_service_domain(url_or_domain: str) -> str:
+    """Normalize a login URL or hostname into a canonical service domain key."""
+    raw = (url_or_domain or "").strip().lower()
+    if not raw:
+        return "generic"
+    if "://" in raw:
+        parsed = urlparse(raw)
+        host = (parsed.hostname or "").strip().lower()
+    else:
+        host = raw.split("/", 1)[0].split(":", 1)[0].strip().lower()
+
+    if host.startswith("www."):
+        host = host[4:]
+    if not host:
+        return "generic"
+
+    if host == "google.com" or host.endswith(".google.com") or host.endswith(".google.ru"):
+        return "google.com"
+    if (
+        host in ("ya.ru", "yandex.ru", "dzen.ru")
+        or host.endswith(".yandex.ru")
+        or host.endswith(".yandex.com")
+        or host.endswith(".ya.ru")
+    ):
+        return "ya.ru"
+    if (
+        host in ("proton.me", "protonmail.com", "proton.com")
+        or host.endswith(".proton.me")
+        or host.endswith(".proton.com")
+        or host.endswith(".protonmail.com")
+    ):
+        return "proton.me"
+    if host == "automationexercise.com" or host.endswith(".automationexercise.com"):
+        return "automationexercise.com"
+    return host
+
+
+def mask_secret_value(secret: str) -> str:
+    """Mask password for safe REST/UI display without exposing plaintext."""
+    cleaned = secret.strip()
+    if not cleaned:
+        return ""
+    return "•" * min(10, max(6, len(cleaned)))
+
+
+class DeviceEntityRecord(BaseModel):
+    """Registered smartphone entity in the farm database."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    device_id: str = Field(min_length=1)
+    display_name: str = ""
+    model: str = ""
+    driver_kind: str = ""
+    assigned_proxy: str = ""
+    notes: str = ""
+    updated_at_ms: int = 0
+
+
+class EntityCredentialRecord(BaseModel):
+    """Internal full credential record bound to `(device_id, service_domain)`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    device_id: str = Field(min_length=1)
+    service_domain: str = Field(min_length=1)
+    login: str = ""
+    password: str = ""
+    display_name: str = ""
+    extra_fields: dict[str, str] = Field(default_factory=dict)
+    updated_at_ms: int = 0
+
+    def to_public_dto(self) -> EntityCredentialPublicDto:
+        return EntityCredentialPublicDto(
+            device_id=self.device_id,
+            service_domain=self.service_domain,
+            login=self.login,
+            masked_password=mask_secret_value(self.password),
+            has_password=bool(self.password.strip()),
+            display_name=self.display_name,
+            extra_fields=dict(self.extra_fields),
+            updated_at_ms=self.updated_at_ms,
+        )
+
+
+class EntityCredentialPublicDto(BaseModel):
+    """Masked credential summary safe for Dashboard REST responses."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    device_id: str
+    service_domain: str
+    login: str
+    masked_password: str
+    has_password: bool
+    display_name: str = ""
+    extra_fields: dict[str, str] = Field(default_factory=dict)
+    updated_at_ms: int = 0
+
+
+class DomainProfileSpec(BaseModel):
+    """Positive-feedback domain memory storing verified login selectors & step overrides."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    domain: str = Field(min_length=1)
+    title_ru: str = ""
+    default_login_url: str = ""
+    two_step_flow: bool = True
+    entry_login_button_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    login_input_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    next_button_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    password_input_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    submit_button_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    logged_in_selectors: list[dict[str, Any]] = Field(default_factory=list)
+    step_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    updated_at_ms: int = 0
+
+
+class CredentialPromptRequest(BaseModel):
+    """Operator prompt payload raised immediately when an entity lacks required credentials."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    device_id: str
+    service_domain: str
+    login_url: str = ""
+    block_id: str = ""
+    step_id: str = ""
+    missing_fields: list[str] = Field(default_factory=list)
+    existing_login: str = ""
+    prompt_ru: str = ""
+
+
+def _generic_domain_profile(domain: str) -> DomainProfileSpec:
+    return DomainProfileSpec(
+        domain=domain,
+        title_ru=f"Веб-сервис ({domain})",
+        default_login_url=f"https://{domain}" if domain != "generic" else "",
+        two_step_flow=True,
+        entry_login_button_selectors=[
+            {"text": "Войти"},
+            {"text": "Sign in"},
+            {"text": "Log in"},
+            {"text_contains": "Login"},
+        ],
+        login_input_selectors=[
+            {"resource_id": "identifierId"},
+            {"resource_id": "passp-field-login"},
+            {"resource_id": "username"},
+            {"resource_id": "login-email"},
+            {"class_name": "android.widget.EditText"},
+        ],
+        next_button_selectors=[
+            {"class_name": "android.widget.Button", "text_contains": "Далее"},
+            {"class_name": "android.widget.Button", "text_contains": "Next"},
+            {"class_name": "android.widget.Button", "text_contains": "Войти"},
+            {"class_name": "android.widget.Button", "text_contains": "Sign in"},
+            {"class_name": "android.widget.Button", "text_contains": "Login"},
+            {"class_name": "android.widget.Button", "text_contains": "Continue"},
+        ],
+        password_input_selectors=[
+            {"resource_id": "Passwd"},
+            {"resource_id": "passp-field-passwd"},
+            {"resource_id": "password"},
+            {"resource_id": "login-password"},
+            {"text_contains": "Пароль"},
+            {"text_contains": "Password"},
+        ],
+        submit_button_selectors=[
+            {"class_name": "android.widget.Button", "text_contains": "Войти"},
+            {"class_name": "android.widget.Button", "text_contains": "Sign in"},
+            {"class_name": "android.widget.Button", "text_contains": "Login"},
+            {"class_name": "android.widget.Button", "text_contains": "Далее"},
+            {"class_name": "android.widget.Button", "text_contains": "Next"},
+        ],
+        logged_in_selectors=[
+            {"text_contains": "Logged in as"},
+            {"text_contains": "Logout"},
+            {"text_contains": "Профиль"},
+            {"text_contains": "Inbox"},
+            {"text_contains": "Аккаунт"},
+        ],
+    )
+
+
+def load_builtin_domain_profiles(blocks_dir: Path | None = None) -> dict[str, DomainProfileSpec]:
+    """Load baseline domain profiles from `./blocks/domain_profiles.json`."""
+    target_dir = (
+        blocks_dir if blocks_dir is not None else Path(__file__).resolve().parents[4] / "blocks"
+    )
+    json_path = target_dir / "domain_profiles.json"
+    result: dict[str, DomainProfileSpec] = {}
+    if json_path.is_file():
+        try:
+            raw = json.loads(json_path.read_text(encoding="utf-8"))
+            profiles_obj = raw.get("profiles", {}) if isinstance(raw, dict) else {}
+            if isinstance(profiles_obj, dict):
+                for key, val in profiles_obj.items():
+                    if isinstance(val, dict):
+                        norm = normalize_service_domain(str(key))
+                        spec = DomainProfileSpec.model_validate({**val, "domain": norm})
+                        result[norm] = spec
+        except Exception:
+            pass
+    return result
+
+
+class EntityVaultDB:
+    """Thread-safe SQLite WAL database for smartphone entities, credentials, and domain profiles."""
+
+    def __init__(
+        self,
+        db_path: Path | None = None,
+        *,
+        domain_profiles_path: Path | None = None,
+        seed_defaults: bool = True,
+    ) -> None:
+        self._db_path = db_path
+        self._domain_profiles_path = domain_profiles_path
+        self._lock = threading.RLock()
+        if db_path is not None:
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            conn_target = str(db_path)
+        else:
+            conn_target = ":memory:"
+
+        self._conn = sqlite3.connect(conn_target, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL;")
+            self._conn.execute("PRAGMA synchronous=NORMAL;")
+            self._init_schema()
+            self._bootstrap_domain_profiles()
+            if seed_defaults:
+                self._seed_verified_defaults()
+
+    def _init_schema(self) -> None:
+        self._conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS device_entities (
+                device_id TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL DEFAULT '',
+                model TEXT NOT NULL DEFAULT '',
+                driver_kind TEXT NOT NULL DEFAULT '',
+                assigned_proxy TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                updated_at_ms INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS entity_credentials (
+                device_id TEXT NOT NULL,
+                service_domain TEXT NOT NULL,
+                login TEXT NOT NULL DEFAULT '',
+                password TEXT NOT NULL DEFAULT '',
+                display_name TEXT NOT NULL DEFAULT '',
+                extra_fields_json TEXT NOT NULL DEFAULT '{}',
+                updated_at_ms INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (device_id, service_domain)
+            );
+
+            CREATE TABLE IF NOT EXISTS domain_profiles (
+                domain TEXT PRIMARY KEY,
+                profile_json TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL DEFAULT 0
+            );
+            """
+        )
+        self._conn.commit()
+
+    def _bootstrap_domain_profiles(self) -> None:
+        builtin = load_builtin_domain_profiles()
+        if self._domain_profiles_path is not None and self._domain_profiles_path.is_file():
+            try:
+                raw = json.loads(self._domain_profiles_path.read_text(encoding="utf-8"))
+                profiles_map = raw.get("profiles", {}) if isinstance(raw, dict) else {}
+                if isinstance(profiles_map, dict):
+                    for k, v in profiles_map.items():
+                        if isinstance(v, dict):
+                            norm = normalize_service_domain(str(k))
+                            builtin[norm] = DomainProfileSpec.model_validate({**v, "domain": norm})
+            except Exception:
+                pass
+
+        for dom, spec in builtin.items():
+            existing = self._conn.execute(
+                "SELECT domain FROM domain_profiles WHERE domain = ?",
+                (dom,),
+            ).fetchone()
+            if existing is None:
+                now_ms = spec.updated_at_ms or int(time.time() * 1000)
+                self._conn.execute(
+                    "INSERT INTO domain_profiles (domain, profile_json, updated_at_ms) "
+                    "VALUES (?, ?, ?)",
+                    (dom, spec.model_dump_json(), now_ms),
+                )
+        self._conn.commit()
+
+    def _seed_verified_defaults(self) -> None:
+        existing = self._conn.execute(
+            "SELECT login FROM entity_credentials WHERE device_id = '*' AND service_domain = ?",
+            ("automationexercise.com",),
+        ).fetchone()
+        if existing is None:
+            self.upsert_credentials(
+                device_id="*",
+                service_domain="automationexercise.com",
+                login="phonefarm.verified.20261220@mailinator.com",
+                password="PfLive!Pass2026",
+                display_name="KArtem PhoneFarm (Shared Verified)",
+            )
+
+    def upsert_device_entity(
+        self,
+        *,
+        device_id: str,
+        display_name: str = "",
+        model: str = "",
+        driver_kind: str = "",
+        assigned_proxy: str = "",
+        notes: str = "",
+    ) -> DeviceEntityRecord:
+        cleaned_id = device_id.strip()
+        if not cleaned_id:
+            raise ValueError("device_id сущности не может быть пустым")
+        now_ms = int(time.time() * 1000)
+        with self._lock:
+            cur = self.get_device_entity(cleaned_id)
+            rec = DeviceEntityRecord(
+                device_id=cleaned_id,
+                display_name=display_name.strip() or (cur.display_name if cur else cleaned_id),
+                model=model.strip() or (cur.model if cur else ""),
+                driver_kind=driver_kind.strip() or (cur.driver_kind if cur else ""),
+                assigned_proxy=assigned_proxy.strip() or (cur.assigned_proxy if cur else ""),
+                notes=notes.strip() or (cur.notes if cur else ""),
+                updated_at_ms=now_ms,
+            )
+            self._conn.execute(
+                """
+                INSERT INTO device_entities (
+                    device_id, display_name, model, driver_kind,
+                    assigned_proxy, notes, updated_at_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(device_id) DO UPDATE SET
+                    display_name = excluded.display_name,
+                    model = excluded.model,
+                    driver_kind = excluded.driver_kind,
+                    assigned_proxy = excluded.assigned_proxy,
+                    notes = excluded.notes,
+                    updated_at_ms = excluded.updated_at_ms
+                """,
+                (
+                    rec.device_id,
+                    rec.display_name,
+                    rec.model,
+                    rec.driver_kind,
+                    rec.assigned_proxy,
+                    rec.notes,
+                    rec.updated_at_ms,
+                ),
+            )
+            self._conn.commit()
+            return rec
+
+    def get_device_entity(self, device_id: str) -> DeviceEntityRecord | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM device_entities WHERE device_id = ?",
+                (device_id.strip(),),
+            ).fetchone()
+            if row is None:
+                return None
+            return DeviceEntityRecord(
+                device_id=str(row["device_id"]),
+                display_name=str(row["display_name"]),
+                model=str(row["model"]),
+                driver_kind=str(row["driver_kind"]),
+                assigned_proxy=str(row["assigned_proxy"]),
+                notes=str(row["notes"]),
+                updated_at_ms=int(row["updated_at_ms"]),
+            )
+
+    def list_device_entities(self) -> list[DeviceEntityRecord]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM device_entities ORDER BY device_id ASC"
+            ).fetchall()
+            return [
+                DeviceEntityRecord(
+                    device_id=str(r["device_id"]),
+                    display_name=str(r["display_name"]),
+                    model=str(r["model"]),
+                    driver_kind=str(r["driver_kind"]),
+                    assigned_proxy=str(r["assigned_proxy"]),
+                    notes=str(r["notes"]),
+                    updated_at_ms=int(r["updated_at_ms"]),
+                )
+                for r in rows
+            ]
+
+    def upsert_credentials(
+        self,
+        *,
+        device_id: str,
+        service_domain: str,
+        login: str,
+        password: str = "",
+        display_name: str = "",
+        extra_fields: dict[str, str] | None = None,
+    ) -> EntityCredentialRecord:
+        dev_key = device_id.strip() or "*"
+        dom_key = normalize_service_domain(service_domain)
+        now_ms = int(time.time() * 1000)
+        with self._lock:
+            if dev_key != "*" and self.get_device_entity(dev_key) is None:
+                self.upsert_device_entity(device_id=dev_key)
+            existing = self.get_credentials(dev_key, dom_key, include_wildcard_fallback=False)
+            resolved_pass = (
+                password if password != "" else (existing.password if existing is not None else "")
+            )
+            merged_extra = dict(existing.extra_fields) if existing is not None else {}
+            if extra_fields:
+                for k, v in extra_fields.items():
+                    merged_extra[str(k)] = str(v)
+
+            rec = EntityCredentialRecord(
+                device_id=dev_key,
+                service_domain=dom_key,
+                login=login.strip(),
+                password=resolved_pass,
+                display_name=display_name.strip()
+                or (existing.display_name if existing is not None else ""),
+                extra_fields=merged_extra,
+                updated_at_ms=now_ms,
+            )
+            self._conn.execute(
+                """
+                INSERT INTO entity_credentials (
+                    device_id, service_domain, login, password, display_name,
+                    extra_fields_json, updated_at_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(device_id, service_domain) DO UPDATE SET
+                    login = excluded.login,
+                    password = excluded.password,
+                    display_name = excluded.display_name,
+                    extra_fields_json = excluded.extra_fields_json,
+                    updated_at_ms = excluded.updated_at_ms
+                """,
+                (
+                    rec.device_id,
+                    rec.service_domain,
+                    rec.login,
+                    rec.password,
+                    rec.display_name,
+                    json.dumps(rec.extra_fields, ensure_ascii=False),
+                    rec.updated_at_ms,
+                ),
+            )
+            self._conn.commit()
+            return rec
+
+    def get_credentials(
+        self,
+        device_id: str,
+        service_domain: str,
+        *,
+        include_wildcard_fallback: bool = True,
+    ) -> EntityCredentialRecord | None:
+        dev_key = device_id.strip()
+        dom_key = normalize_service_domain(service_domain)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM entity_credentials WHERE device_id = ? AND service_domain = ?",
+                (dev_key, dom_key),
+            ).fetchone()
+            if row is None and include_wildcard_fallback and dev_key != "*":
+                row = self._conn.execute(
+                    (
+                        "SELECT * FROM entity_credentials "
+                        "WHERE device_id = '*' AND service_domain = ?"
+                    ),
+                    (dom_key,),
+                ).fetchone()
+            if row is None:
+                return None
+            return self._row_to_credential(row)
+
+    def list_credentials(self, device_id: str | None = None) -> list[EntityCredentialPublicDto]:
+        with self._lock:
+            if device_id and device_id.strip():
+                rows = self._conn.execute(
+                    "SELECT * FROM entity_credentials WHERE device_id IN (?, '*') "
+                    "ORDER BY device_id DESC, service_domain ASC",
+                    (device_id.strip(),),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM entity_credentials ORDER BY device_id DESC, service_domain ASC"
+                ).fetchall()
+            return [self._row_to_credential(r).to_public_dto() for r in rows]
+
+    def delete_credentials(self, device_id: str, service_domain: str) -> bool:
+        dev_key = device_id.strip()
+        dom_key = normalize_service_domain(service_domain)
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM entity_credentials WHERE device_id = ? AND service_domain = ?",
+                (dev_key, dom_key),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def get_domain_profile(self, url_or_domain: str) -> DomainProfileSpec:
+        dom = normalize_service_domain(url_or_domain)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT profile_json FROM domain_profiles WHERE domain = ?",
+                (dom,),
+            ).fetchone()
+            if row is not None:
+                try:
+                    return DomainProfileSpec.model_validate_json(str(row["profile_json"]))
+                except Exception:
+                    pass
+            return _generic_domain_profile(dom)
+
+    def list_domain_profiles(self) -> list[DomainProfileSpec]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT profile_json FROM domain_profiles ORDER BY domain ASC"
+            ).fetchall()
+            items: list[DomainProfileSpec] = []
+            for r in rows:
+                try:
+                    items.append(DomainProfileSpec.model_validate_json(str(r["profile_json"])))
+                except Exception:
+                    continue
+            return items
+
+    def save_domain_step_override(
+        self,
+        url_or_domain: str,
+        step_suffix: str,
+        step_patch: dict[str, Any],
+    ) -> DomainProfileSpec:
+        dom = normalize_service_domain(url_or_domain)
+        cleaned_suffix = step_suffix.strip()
+        now_ms = int(time.time() * 1000)
+        with self._lock:
+            profile = self.get_domain_profile(dom)
+            overrides = dict(profile.step_overrides)
+            overrides[cleaned_suffix] = dict(step_patch)
+            updated = profile.model_copy(
+                update={
+                    "step_overrides": overrides,
+                    "updated_at_ms": now_ms,
+                }
+            )
+            self._conn.execute(
+                """
+                INSERT INTO domain_profiles (domain, profile_json, updated_at_ms)
+                VALUES (?, ?, ?)
+                ON CONFLICT(domain) DO UPDATE SET
+                    profile_json = excluded.profile_json,
+                    updated_at_ms = excluded.updated_at_ms
+                """,
+                (dom, updated.model_dump_json(), now_ms),
+            )
+            self._conn.commit()
+            self._export_domain_profiles_json_locked()
+            return updated
+
+    def remove_domain_step_override(
+        self,
+        url_or_domain: str,
+        step_suffix: str,
+    ) -> DomainProfileSpec:
+        dom = normalize_service_domain(url_or_domain)
+        now_ms = int(time.time() * 1000)
+        with self._lock:
+            profile = self.get_domain_profile(dom)
+            overrides = dict(profile.step_overrides)
+            overrides.pop(step_suffix.strip(), None)
+            updated = profile.model_copy(
+                update={
+                    "step_overrides": overrides,
+                    "updated_at_ms": now_ms,
+                }
+            )
+            self._conn.execute(
+                """
+                INSERT INTO domain_profiles (domain, profile_json, updated_at_ms)
+                VALUES (?, ?, ?)
+                ON CONFLICT(domain) DO UPDATE SET
+                    profile_json = excluded.profile_json,
+                    updated_at_ms = excluded.updated_at_ms
+                """,
+                (dom, updated.model_dump_json(), now_ms),
+            )
+            self._conn.commit()
+            self._export_domain_profiles_json_locked()
+            return updated
+
+    def _export_domain_profiles_json_locked(self) -> None:
+        if self._domain_profiles_path is None:
+            return
+        all_profiles = self.list_domain_profiles()
+        payload = {
+            "schema_version": "1.5",
+            "profiles": {p.domain: p.model_dump(mode="json") for p in all_profiles},
+        }
+        try:
+            self._domain_profiles_path.parent.mkdir(parents=True, exist_ok=True)
+            self._domain_profiles_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+    @staticmethod
+    def _row_to_credential(row: sqlite3.Row) -> EntityCredentialRecord:
+        try:
+            extra_raw = json.loads(str(row["extra_fields_json"] or "{}"))
+            extra = (
+                {str(k): str(v) for k, v in extra_raw.items()}
+                if isinstance(extra_raw, dict)
+                else {}
+            )
+        except Exception:
+            extra = {}
+        return EntityCredentialRecord(
+            device_id=str(row["device_id"]),
+            service_domain=str(row["service_domain"]),
+            login=str(row["login"]),
+            password=str(row["password"]),
+            display_name=str(row["display_name"]),
+            extra_fields=extra,
+            updated_at_ms=int(row["updated_at_ms"]),
+        )

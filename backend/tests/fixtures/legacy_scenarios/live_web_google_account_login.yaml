@@ -1,0 +1,102 @@
+schema_version: "1.1"
+id: "live_web_google_account_login"
+name: "3. Живой вход в готовый аккаунт Google (accounts.google.com)"
+description: "Двухшаговый вход в существующий аккаунт Google через реальный мобильный браузер Chromium по PFDP/1.0 с умной паузой оператора при промежуточных проверках и 2FA"
+
+variables:
+  google_login_url: "https://accounts.google.com/signin/v2/identifier?hl=ru"
+  google_email: "your.account@gmail.com"
+  google_password: "EnterPasswordInDashboard"
+
+human_profile:
+  reading_pause_ms: [450, 1100]
+  typing_wpm_range: [38, 56]
+  tap_gaussian_sigma: 0.17
+  swipe_curvature: [0.06, 0.16]
+
+steps:
+  - id: "open_google_accounts_page"
+    action: "launch_app"
+    package: "com.android.chrome"
+    screen_hint: "{{google_login_url}}"
+
+  - id: "wait_google_identifier_field"
+    action: "wait_for_element"
+    timeout_ms: 20000
+    selector:
+      any_of:
+        - resource_id: "identifierId"
+        - content_desc: "Телефон или электронный адрес"
+        - content_desc: "Email or phone"
+
+  - id: "enter_google_identifier"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      any_of:
+        - resource_id: "identifierId"
+        - content_desc: "Телефон или электронный адрес"
+        - content_desc: "Email or phone"
+    text: "{{google_email}}"
+
+  - id: "tap_google_identifier_next"
+    action: "human_tap"
+    timeout_ms: 12000
+    selector:
+      any_of:
+        - resource_id: "identifierNext"
+        - text: "Далее"
+        - text: "Next"
+
+  - id: "wait_google_password_field"
+    action: "wait_for_element"
+    timeout_ms: 8000
+    selector:
+      any_of:
+        - resource_id: "Passwd"
+        - content_desc: "Введите пароль"
+        - content_desc: "Enter your password"
+
+  - id: "enter_google_password"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      any_of:
+        - resource_id: "Passwd"
+        - content_desc: "Введите пароль"
+        - content_desc: "Enter your password"
+    text: "{{google_password}}"
+
+  - id: "tap_google_password_next"
+    action: "human_tap"
+    timeout_ms: 12000
+    selector:
+      any_of:
+        - resource_id: "passwordNext"
+        - text: "Далее"
+        - text: "Next"
+
+  - id: "pause_for_2fa_confirmation"
+    action: "pause_for_operator"
+    message: "Если Google запросил подтверждение входа (2FA на смартфоне или SMS/код) — кликните в поле на экране и введите код прямо с клавиатуры ПК (или через поле над экраном), затем нажмите «▶ Повторить шаг и продолжить»."
+
+  - id: "dismiss_optional_google_prompt"
+    action: "human_tap"
+    optional: true
+    timeout_ms: 2500
+    selector:
+      any_of:
+        - text_contains: "Не сейчас"
+        - text_contains: "Not now"
+        - text_contains: "Пропустить"
+
+  - id: "verify_google_account_home"
+    action: "assert_element"
+    timeout_ms: 20000
+    selector:
+      any_of:
+        - text_contains: "Добро пожаловать"
+        - text_contains: "Welcome"
+        - text_contains: "Аккаунт Google"
+        - text_contains: "Google Account"
+        - text_contains: "Главная"

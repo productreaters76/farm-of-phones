@@ -17,7 +17,7 @@ from phonefarm.domain.scenario import (
 
 
 def test_parse_reference_google_registration_yaml() -> None:
-    yaml_path = Path(__file__).resolve().parents[2] / "scenarios" / "google_account_registration.yaml"
+    yaml_path = Path(__file__).resolve().parent / "fixtures" / "legacy_scenarios" / "google_account_registration.yaml"
     raw_yaml = yaml_path.read_text(encoding="utf-8")
 
     scenario = parse_scenario_text(raw_yaml)

@@ -1,0 +1,134 @@
+schema_version: "1.0"
+id: "google_account_registration"
+name: "Регистрация аккаунта Google (Android)"
+description: "Пошаговое человекоподобное создание нового аккаунта Google через системные настройки Android"
+
+variables:
+  first_name: "Alexey"
+  last_name: "Smirnov"
+  birth_day: "14"
+  birth_month: "Май"
+  birth_year: "1996"
+  gender: "Мужской"
+  desired_username: "alexey.smirnov.1996.dev"
+  password: "Str0ng!HumanPass26"
+
+human_profile:
+  reading_pause_ms: [450, 1100]
+  typing_wpm_range: [38, 58]
+  tap_gaussian_sigma: 0.18
+  swipe_curvature: [0.06, 0.16]
+
+steps:
+  - id: "open_add_account"
+    action: "launch_app"
+    package: "com.android.settings"
+    screen_hint: "accounts_add_google"
+
+  - id: "wait_welcome_screen"
+    action: "wait_for_element"
+    selector:
+      text_contains: "Создать аккаунт"
+    timeout_ms: 8000
+
+  - id: "tap_create_account"
+    action: "human_tap"
+    selector:
+      text_contains: "Создать аккаунт"
+
+  - id: "select_personal_use"
+    action: "human_tap"
+    selector:
+      text_contains: "Для личного использования"
+
+  - id: "enter_first_name"
+    action: "human_type"
+    selector:
+      resource_id: "firstName"
+    text: "{{first_name}}"
+
+  - id: "enter_last_name"
+    action: "human_type"
+    selector:
+      resource_id: "lastName"
+    text: "{{last_name}}"
+
+  - id: "next_after_name"
+    action: "human_tap"
+    selector:
+      text: "Далее"
+
+  - id: "enter_birth_day"
+    action: "human_type"
+    selector:
+      resource_id: "day"
+    text: "{{birth_day}}"
+
+  - id: "select_birth_month"
+    action: "human_tap"
+    selector:
+      resource_id: "month"
+
+  - id: "pick_month_value"
+    action: "human_tap"
+    selector:
+      text: "{{birth_month}}"
+
+  - id: "enter_birth_year"
+    action: "human_type"
+    selector:
+      resource_id: "year"
+    text: "{{birth_year}}"
+
+  - id: "select_gender"
+    action: "human_tap"
+    selector:
+      resource_id: "gender"
+
+  - id: "pick_gender_value"
+    action: "human_tap"
+    selector:
+      text: "{{gender}}"
+
+  - id: "next_after_birthday"
+    action: "human_tap"
+    selector:
+      text: "Далее"
+
+  - id: "enter_username"
+    action: "human_type"
+    selector:
+      resource_id: "username"
+    text: "{{desired_username}}"
+
+  - id: "next_after_username"
+    action: "human_tap"
+    selector:
+      text: "Далее"
+
+  - id: "enter_password"
+    action: "human_type"
+    selector:
+      resource_id: "passwd"
+    text: "{{password}}"
+
+  - id: "next_after_password"
+    action: "human_tap"
+    selector:
+      text: "Далее"
+
+  - id: "scroll_privacy_terms"
+    action: "human_swipe"
+    direction: "up"
+    distance_ratio: 0.55
+
+  - id: "accept_terms"
+    action: "human_tap"
+    selector:
+      text_contains: "Принимаю"
+
+  - id: "verify_account_created"
+    action: "assert_element"
+    selector:
+      text_contains: "Аккаунт Google добавлен"
+    timeout_ms: 8000

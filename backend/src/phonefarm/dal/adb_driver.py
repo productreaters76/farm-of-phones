@@ -8,6 +8,7 @@ import shlex
 import time
 import uuid
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from typing import Protocol
 
 from phonefarm.dal.base import DeviceDriver
@@ -33,6 +34,7 @@ _KEYCODE_MAP: dict[SystemKeyName, str] = {
     "back": "KEYCODE_BACK",
     "enter": "KEYCODE_ENTER",
     "home": "KEYCODE_HOME",
+    "backspace": "KEYCODE_DEL",
 }
 
 
@@ -82,7 +84,7 @@ def parse_uiautomator_xml(xml_text: str, package_override: str = "") -> ScreenHi
         if not match:
             continue
         left, top, right, bottom = (int(g) for g in match.groups())
-        if right < left or bottom < top:
+        if (right - left) < 2 or (bottom - top) < 2:
             continue
 
         pkg = elem.attrib.get("package", "")
@@ -91,6 +93,7 @@ def parse_uiautomator_xml(xml_text: str, package_override: str = "") -> ScreenHi
 
         class_name = elem.attrib.get("class", "android.view.View")
         editable = "EditText" in class_name or elem.attrib.get("editable") == "true"
+        content_desc = elem.attrib.get("content-desc", "") or elem.attrib.get("hint", "")
 
         nodes.append(
             UiNode(
@@ -98,7 +101,7 @@ def parse_uiautomator_xml(xml_text: str, package_override: str = "") -> ScreenHi
                 class_name=class_name,
                 resource_id=elem.attrib.get("resource-id", ""),
                 text=elem.attrib.get("text", ""),
-                content_desc=elem.attrib.get("content-desc", ""),
+                content_desc=content_desc,
                 clickable=elem.attrib.get("clickable") == "true",
                 editable=editable,
                 focused=elem.attrib.get("focused") == "true",
@@ -213,7 +216,18 @@ class AdbDeviceDriver(DeviceDriver):
 
     async def launch_app(self, package: str, screen_hint: str = "") -> AckResponsePayload:
         t0 = time.monotonic()
-        if package == "com.android.settings" and screen_hint == "accounts_add_google":
+        if screen_hint.startswith(("http://", "https://")):
+            await self._executor.run_adb(
+                self.serial,
+                "shell",
+                "am",
+                "start",
+                "-a",
+                "android.intent.action.VIEW",
+                "-d",
+                screen_hint,
+            )
+        elif package == "com.android.settings" and screen_hint == "accounts_add_google":
             await self._executor.run_adb(
                 self.serial,
                 "shell",
@@ -239,6 +253,33 @@ class AdbDeviceDriver(DeviceDriver):
             status="ok",
             duration_ms=dur,
         )
+
+    async def stop_app(self, package: str, clear_data: bool = False) -> AckResponsePayload:
+        t0 = time.monotonic()
+        if clear_data:
+            await self._executor.run_adb(self.serial, "shell", "pm", "clear", package)
+        else:
+            await self._executor.run_adb(self.serial, "shell", "am", "force-stop", package)
+        return AckResponsePayload(
+            correlation_id=str(uuid.uuid4()),
+            status="ok",
+            duration_ms=int((time.monotonic() - t0) * 1000),
+        )
+
+    async def check_app_installed(self, package: str) -> bool:
+        try:
+            out = await self._executor.run_adb(self.serial, "shell", "pm", "path", package)
+            return b"package:" in out
+        except Exception:
+            return False
+
+    async def install_apk(self, apk_path: Path, *, grant_permissions: bool = True) -> str:
+        args: list[str] = ["install", "-r"]
+        if grant_permissions:
+            args.append("-g")
+        args.append(str(apk_path))
+        out = await self._executor.run_adb(self.serial, *args)
+        return out.decode("utf-8", errors="replace").strip()
 
     async def request_hierarchy(self) -> ScreenHierarchyPayload:
         raw_out = await self._executor.run_adb(

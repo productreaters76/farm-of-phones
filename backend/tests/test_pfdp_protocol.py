@@ -3,18 +3,17 @@
 from __future__ import annotations
 
 import pytest
-from pydantic import ValidationError
-
 from phonefarm.domain.pfdp import (
     PFDP_VERSION,
     AckResponsePayload,
     DeviceHelloPayload,
-    PfvfCodec,
-    PfvfDecodeError,
     PfdpEnvelope,
     PfdpMessageType,
+    PfvfCodec,
+    PfvfDecodeError,
     ScreenHierarchyPayload,
     ScreenInfo,
+    TouchFeedbackEventPayload,
     TouchPathCommandPayload,
     TouchPoint,
     TypeSequenceCommandPayload,
@@ -25,6 +24,7 @@ from phonefarm.domain.pfdp import (
     encode_pfvf_frame,
     parse_pfdp_payload,
 )
+from pydantic import ValidationError
 
 
 def test_device_hello_envelope_roundtrip() -> None:
@@ -137,6 +137,43 @@ def test_touch_path_type_sequence_and_ack_payloads() -> None:
     parsed_ack = parse_pfdp_payload(env_ack)
     assert isinstance(parsed_ack, AckResponsePayload)
     assert parsed_ack.correlation_id == env_touch.msg_id
+
+
+def test_touch_feedback_event_payload_roundtrip() -> None:
+    feedback = TouchFeedbackEventPayload(
+        gesture_kind="tap",
+        key_label="q",
+        fitts_delay_ms=88,
+        target_bounds=UiBounds(left=5, top=1607, right=112, bottom=1774),
+        points=[
+            TouchPoint(t_offset_ms=0, x=58.4, y=1691.2, pressure=0.45, touch_major=11.0),
+            TouchPoint(t_offset_ms=32, x=58.8, y=1691.5, pressure=0.81, touch_major=14.0),
+            TouchPoint(t_offset_ms=58, x=58.9, y=1691.6, pressure=0.0, touch_major=0.0),
+        ],
+    )
+    env = build_envelope(
+        device_id="67031JEA321773",
+        msg_type=PfdpMessageType.EVENT_INPUT_TOUCH_FEEDBACK,
+        payload=feedback,
+    )
+    assert env.type.value == "event.input.touch_feedback"
+
+    restored = parse_pfdp_payload(PfdpEnvelope.model_validate_json(env.model_dump_json()))
+    assert isinstance(restored, TouchFeedbackEventPayload)
+    assert restored.key_label == "q"
+    assert restored.fitts_delay_ms == 88
+    assert restored.target_bounds is not None
+    assert restored.target_bounds.left == 5
+    assert len(restored.points) == 3
+
+    with pytest.raises(ValidationError):
+        TouchFeedbackEventPayload(
+            gesture_kind="tap",
+            points=[
+                TouchPoint(t_offset_ms=50, x=60, y=1690, pressure=0.6),
+                TouchPoint(t_offset_ms=10, x=60, y=1690, pressure=0.0),
+            ],
+        )
 
 
 def test_invalid_protocol_version_rejected() -> None:

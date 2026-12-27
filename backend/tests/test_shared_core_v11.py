@@ -1,9 +1,10 @@
-"""TDD test suite for Track 02 (Shared Core v1.1):
+"""TDD test suite for Track 02 & Track A.2 (Shared Core v1.1 / v1.2):
 - Multi-server portability (.env CoreSettings + preflight_host_check)
 - Token authentication on /ws/device for remote stands (e.g. Arch Wi-Fi stand)
 - Scenario DSL v1.1 (optional steps, any_of selectors, ocr_text/ocr_contains, press_key)
 - Unified Vision/OCR fallback over PFVF frames for closed WebView screens
 - Live Screen Inspector endpoint (/api/devices/{device_id}/inspect)
+- Universal Mobile Browser URL launcher, system navigation keys, and manual typing API
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-
 from phonefarm.api.app import create_app
 from phonefarm.config import CoreSettings
 from phonefarm.dal.base import DeviceDriver
@@ -55,7 +55,9 @@ def test_preflight_host_check_reports_capabilities(tmp_path: Path) -> None:
     from scripts.preflight_host_check import analyze_host_environment
 
     fake_udev = tmp_path / "99-phonefarm-android.rules"
-    fake_udev.write_text('SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", MODE="0666"\n', encoding="utf-8")
+    fake_udev.write_text(
+        'SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", MODE="0666"\n', encoding="utf-8"
+    )
 
     report = analyze_host_environment(
         kvm_path=tmp_path / "nonexistent_kvm",
@@ -102,7 +104,7 @@ steps:
 
 
 class _WebViewOnlyMockDriver(DeviceDriver):
-    """Simulates a real Android WebView screen where UI hierarchy is empty, only PFVF frames exist."""
+    """Simulates an Android WebView screen where UI hierarchy is empty, only PFVF frames exist."""
 
     def __init__(self) -> None:
         hello = DeviceHelloPayload(
@@ -114,6 +116,8 @@ class _WebViewOnlyMockDriver(DeviceDriver):
         super().__init__(device_id="pixel10-webview-01", driver_kind="physical", hello=hello)
         self.tapped_points: list[tuple[float, float]] = []
         self.pressed_keys: list[str] = []
+        self.launched: list[tuple[str, str]] = []
+        self.typed_strings: list[str] = []
 
         svg_frame = (
             '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2424">'
@@ -122,12 +126,13 @@ class _WebViewOnlyMockDriver(DeviceDriver):
             "Создать аккаунт"
             "</text>"
             "</svg>"
-        ).encode("utf-8")
+        ).encode()
         self.latest_frame = encode_pfvf_frame(
             codec=PfvfCodec.SVG, width=1080, height=2424, payload=svg_frame
         )
 
     async def launch_app(self, package: str, screen_hint: str = "") -> AckResponsePayload:
+        self.launched.append((package, screen_hint))
         return AckResponsePayload(correlation_id="1", status="ok")
 
     async def request_hierarchy(self) -> ScreenHierarchyPayload:
@@ -139,6 +144,7 @@ class _WebViewOnlyMockDriver(DeviceDriver):
         return AckResponsePayload(correlation_id="2", status="ok")
 
     async def send_type_sequence(self, sequence: TypeSequenceCommandPayload) -> AckResponsePayload:
+        self.typed_strings.append("".join(k.char for k in sequence.keystrokes))
         return AckResponsePayload(correlation_id="3", status="ok")
 
     async def press_key(self, key: SystemKeyName) -> AckResponsePayload:
@@ -216,7 +222,7 @@ def test_ws_device_token_auth_and_screen_inspector_endpoint() -> None:
         ),
     )
 
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         with client.websocket_connect("/ws/device") as ws_unauth:
             ws_unauth.send_text(hello_env.model_dump_json())
             ws_unauth.receive_text()
@@ -245,7 +251,7 @@ def test_ws_device_token_auth_and_screen_inspector_endpoint() -> None:
             '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2424">'
             '<text x="100" y="1480" data-bounds="80,1400,1000,1560">Добавить аккаунт</text>'
             "</svg>"
-        ).encode("utf-8")
+        ).encode()
         ws_ok.send_bytes(
             encode_pfvf_frame(codec=PfvfCodec.SVG, width=1080, height=2424, payload=svg_bytes)
         )
@@ -263,3 +269,32 @@ def test_ws_device_token_auth_and_screen_inspector_endpoint() -> None:
         assert body["device_id"] == "remote-pixel10"
         assert len(body["hierarchy"]["nodes"]) == 1
         assert len(body["ocr_blocks"]) == 1
+
+
+def test_shared_core_open_url_key_and_manual_type_endpoints() -> None:
+    app = create_app()
+    driver = _WebViewOnlyMockDriver()
+    app.state.registry.register(driver)
+    client = TestClient(app)
+
+    open_resp = client.post(
+        f"/api/devices/{driver.device_id}/open-url",
+        json={"url": "https://automationexercise.com/login"},
+    )
+    assert open_resp.status_code == 200
+    assert open_resp.json()["url"] == "https://automationexercise.com/login"
+    assert driver.launched == [("com.android.chrome", "https://automationexercise.com/login")]
+
+    key_resp = client.post(
+        f"/api/devices/{driver.device_id}/key",
+        json={"key": "back"},
+    )
+    assert key_resp.status_code == 200
+    assert driver.pressed_keys == ["back"]
+
+    type_resp = client.post(
+        f"/api/devices/{driver.device_id}/type",
+        json={"text": "482910"},
+    )
+    assert type_resp.status_code == 200
+    assert driver.typed_strings == ["482910"]

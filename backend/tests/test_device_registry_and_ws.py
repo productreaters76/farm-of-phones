@@ -1,4 +1,4 @@
-"""Async unit tests for DeviceRegistry and PfdpWebSocketDriver (Phase 3.1)."""
+"""Async unit tests for DeviceRegistry and PfdpWebSocketDriver (Phase 3.1 & Track 04.B)."""
 
 from __future__ import annotations
 
@@ -9,13 +9,16 @@ from phonefarm.dal.ws_driver import PfdpWebSocketDriver
 from phonefarm.domain.pfdp import (
     AckResponsePayload,
     DeviceHelloPayload,
-    PfvfCodec,
+    KeystrokeItem,
     PfdpEnvelope,
     PfdpMessageType,
+    PfvfCodec,
     ScreenHierarchyPayload,
     ScreenInfo,
+    TouchFeedbackEventPayload,
     TouchPathCommandPayload,
     TouchPoint,
+    TypeSequenceCommandPayload,
     UiBounds,
     UiNode,
     build_envelope,
@@ -127,3 +130,82 @@ async def test_device_registry_and_pfdp_websocket_driver_command_ack_and_frames(
     registry.unsubscribe_frames("sim-pixel7-01", frame_queue)
     await registry.unregister("sim-pixel7-01")
     assert registry.get("sim-pixel7-01") is None
+
+
+async def test_pfdp_ws_driver_publishes_touch_feedback_motorics_and_scales_typing_timeout() -> None:
+    registry = DeviceRegistry()
+    transport = _InMemoryWsTransport()
+    hello = DeviceHelloPayload(
+        model="Pixel 10a",
+        android_version="17",
+        screen=ScreenInfo(width=1080, height=2424),
+        capabilities=["uinput_native", "uinput_touch", "gboard_uinput_tap"],
+    )
+    driver = PfdpWebSocketDriver(
+        device_id="67031JEA321773",
+        hello=hello,
+        send_text_fn=transport.send_text,
+        close_fn=transport.close,
+        registry=registry,
+        command_timeout_sec=0.05,
+    )
+    event_queue = registry.subscribe_events()
+    registry.register(driver)
+    connected_evt = await asyncio.wait_for(event_queue.get(), timeout=1.0)
+    assert connected_evt["event"] == "device.connected"
+
+    feedback_env = build_envelope(
+        device_id="67031JEA321773",
+        msg_type=PfdpMessageType.EVENT_INPUT_TOUCH_FEEDBACK,
+        payload=TouchFeedbackEventPayload(
+            gesture_kind="tap",
+            key_label="й",
+            fitts_delay_ms=94,
+            target_bounds=UiBounds(left=6, top=1607, right=103, bottom=1774),
+            points=[
+                TouchPoint(t_offset_ms=0, x=54.0, y=1690.0, pressure=0.52, touch_major=11.5),
+                TouchPoint(t_offset_ms=48, x=54.4, y=1690.3, pressure=0.0, touch_major=0.0),
+            ],
+        ),
+    )
+    driver.handle_incoming_envelope(feedback_env)
+
+    motorics_evt = await asyncio.wait_for(event_queue.get(), timeout=1.0)
+    assert motorics_evt["event"] == "run.step.motorics"
+    assert motorics_evt["device_id"] == "67031JEA321773"
+    assert motorics_evt["gesture_kind"] == "tap"
+    assert motorics_evt["fitts_delay_ms"] == 94
+    assert motorics_evt["step_id"] == "gboard_key:й"
+    assert motorics_evt["target_bounds"] == {
+        "left": 6,
+        "top": 1607,
+        "right": 103,
+        "bottom": 1774,
+    }
+    assert len(motorics_evt["points"]) == 2
+
+    async def _delayed_typing_ack(raw_text: str) -> None:
+        cmd_env = PfdpEnvelope.model_validate_json(raw_text)
+        await asyncio.sleep(0.12)
+        ack_env = build_envelope(
+            device_id="67031JEA321773",
+            msg_type=PfdpMessageType.RESPONSE_ACK,
+            payload=AckResponsePayload(
+                correlation_id=cmd_env.msg_id,
+                status="ok",
+                duration_ms=120,
+            ),
+        )
+        driver.handle_incoming_envelope(ack_env)
+
+    transport.set_responder(_delayed_typing_ack)
+    ack = await driver.send_type_sequence(
+        TypeSequenceCommandPayload(
+            keystrokes=[
+                KeystrokeItem(char=ch, delay_before_ms=80, hold_ms=50)
+                for ch in "PhoneFarm"
+            ]
+        )
+    )
+    assert ack.status == "ok"
+    registry.unsubscribe_events(event_queue)

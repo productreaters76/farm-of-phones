@@ -1,10 +1,25 @@
-"""Host-agnostic environment configuration for PhoneFarm Core and remote Edge stands."""
+"""Host-agnostic environment configuration for PhoneFarm Core, AI Gateway, and modular toggles."""
 
 from __future__ import annotations
 
 import os
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+AiProtocolName = Literal["responses", "chat_completions"]
+
+
+def _parse_bool_env(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    cleaned = raw.strip().lower()
+    if cleaned in ("1", "true", "yes", "on"):
+        return True
+    if cleaned in ("0", "false", "no", "off"):
+        return False
+    return default
 
 
 class CoreSettings(BaseModel):
@@ -16,15 +31,68 @@ class CoreSettings(BaseModel):
     port: int = Field(default=8765, gt=0, le=65535)
     public_ws_url: str = ""
     agent_token: str = ""
+    dashboard_password: str = ""
     node_label: str = "local-dev"
+
+    # AI Supervisor & Gateway configuration (OpenAI Responses / Chat Completions compatible)
+    ai_base_url: str = "https://apiai.cods.live/v1"
+    ai_api_key: str = ""
+    ai_model: str = "grok-4.7"
+    ai_protocol: AiProtocolName = "responses"
+    ai_effort: str = ""
+    ai_timeout_sec: float = Field(default=35.0, gt=0.5, le=120.0)
+    ai_allow_keyless: bool = False
+
+    # Pluggable runtime feature modules (can be toggled via .env or hot-switched in Dashboard)
+    module_graph_fsm: bool = True
+    module_ai_branching: bool = True
+    module_ai_healing: bool = True
+    module_ai_vision: bool = False
+    ai_auto_fallback_sequential: bool = True
+
+    def masked_ai_key(self) -> str:
+        key = self.ai_api_key.strip()
+        if not key:
+            return ""
+        if len(key) <= 10:
+            return "***"
+        return f"{key[:6]}...{key[-6:]}"
 
     @classmethod
     def from_env(cls) -> CoreSettings:
         raw_port = os.environ.get("PHONEFARM_PORT", "8765").strip()
+        raw_proto = os.environ.get("PHONEFARM_AI_PROTOCOL", "responses").strip().lower()
+        protocol: AiProtocolName = (
+            "chat_completions" if raw_proto == "chat_completions" else "responses"
+        )
+        raw_timeout = os.environ.get("PHONEFARM_AI_TIMEOUT_SEC", "35.0").strip()
+        try:
+            timeout_val = float(raw_timeout) if raw_timeout else 35.0
+        except ValueError:
+            timeout_val = 35.0
+
         return cls(
             bind_host=os.environ.get("PHONEFARM_BIND_HOST", "127.0.0.1").strip() or "127.0.0.1",
             port=int(raw_port) if raw_port else 8765,
             public_ws_url=os.environ.get("PHONEFARM_PUBLIC_WS_URL", "").strip(),
             agent_token=os.environ.get("PHONEFARM_AGENT_TOKEN", "").strip(),
+            dashboard_password=os.environ.get("PHONEFARM_DASHBOARD_PASSWORD", "").strip(),
             node_label=os.environ.get("PHONEFARM_NODE_LABEL", "local-dev").strip() or "local-dev",
+            ai_base_url=(
+                os.environ.get("PHONEFARM_AI_BASE_URL", "https://apiai.cods.live/v1").strip()
+                or "https://apiai.cods.live/v1"
+            ),
+            ai_api_key=os.environ.get("PHONEFARM_AI_API_KEY", "").strip(),
+            ai_model=os.environ.get("PHONEFARM_AI_MODEL", "grok-4.7").strip() or "grok-4.7",
+            ai_protocol=protocol,
+            ai_effort=os.environ.get("PHONEFARM_AI_EFFORT", "").strip(),
+            ai_timeout_sec=timeout_val,
+            ai_allow_keyless=_parse_bool_env("PHONEFARM_AI_ALLOW_KEYLESS", False),
+            module_graph_fsm=_parse_bool_env("PHONEFARM_MODULE_GRAPH_FSM", True),
+            module_ai_branching=_parse_bool_env("PHONEFARM_MODULE_AI_BRANCHING", True),
+            module_ai_healing=_parse_bool_env("PHONEFARM_MODULE_AI_HEALING", True),
+            module_ai_vision=_parse_bool_env("PHONEFARM_MODULE_AI_VISION", False),
+            ai_auto_fallback_sequential=_parse_bool_env(
+                "PHONEFARM_AI_AUTO_FALLBACK_SEQUENTIAL", True
+            ),
         )

@@ -1,0 +1,185 @@
+schema_version: "1.1"
+id: "live_web_automationexercise_signup"
+name: "1. Живая регистрация реального аккаунта (automationexercise.com)"
+description: "Реальная регистрация нового веб-аккаунта в живом мобильном браузере Chromium по PFDP/1.0 без капчи и SMS-верификации"
+
+variables:
+  signup_url: "https://automationexercise.com/login"
+  account_name: "Alexey Smirnov"
+  email: "phonefarm.new.20261220@mailinator.com"
+  password: "PfLive!User2026"
+  first_name: "Alexey"
+  last_name: "Smirnov"
+  address: "Nevsky Prospect 28"
+  state: "Leningrad Oblast"
+  city: "Saint Petersburg"
+  zipcode: "191186"
+  mobile_number: "+79991234567"
+
+human_profile:
+  reading_pause_ms: [350, 850]
+  typing_wpm_range: [42, 64]
+  tap_gaussian_sigma: 0.16
+  swipe_curvature: [0.06, 0.15]
+
+steps:
+  - id: "open_live_signup_url"
+    action: "launch_app"
+    package: "com.android.chrome"
+    screen_hint: "{{signup_url}}"
+
+  - id: "logout_previous_session_if_needed"
+    action: "human_tap"
+    optional: true
+    timeout_ms: 1200
+    selector:
+      class_name: "android.widget.Button"
+      text_contains: "Logout"
+
+  - id: "wait_login_signup_screen"
+    action: "wait_for_element"
+    timeout_ms: 20000
+    selector:
+      any_of:
+        - resource_id: "login-email"
+        - text_contains: "Login to your account"
+
+  - id: "scroll_to_new_user_signup"
+    action: "human_swipe"
+    direction: "up"
+    distance_ratio: 0.45
+
+  - id: "enter_signup_display_name"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      resource_id: "signup-name"
+    text: "{{account_name}}"
+
+  - id: "enter_signup_email"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      resource_id: "signup-email"
+    text: "{{email}}"
+
+  - id: "tap_signup_submit"
+    action: "human_tap"
+    timeout_ms: 12000
+    selector:
+      resource_id: "signup-button"
+
+  - id: "wait_full_registration_form"
+    action: "wait_for_element"
+    timeout_ms: 20000
+    selector:
+      resource_id: "password"
+
+  - id: "select_title_mr"
+    action: "human_tap"
+    optional: true
+    timeout_ms: 3000
+    selector:
+      resource_id: "id_gender1"
+
+  - id: "enter_account_password"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      resource_id: "password"
+    text: "{{password}}"
+
+  - id: "scroll_to_first_and_last_name"
+    action: "human_swipe"
+    direction: "up"
+    distance_ratio: 0.55
+
+  - id: "enter_first_name"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      resource_id: "first_name"
+    text: "{{first_name}}"
+
+  - id: "enter_last_name"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      resource_id: "last_name"
+    text: "{{last_name}}"
+
+  - id: "scroll_to_address_fields"
+    action: "human_swipe"
+    direction: "up"
+    distance_ratio: 0.55
+
+  - id: "enter_street_address"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      resource_id: "address"
+    text: "{{address}}"
+
+  - id: "enter_state"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      resource_id: "state"
+    text: "{{state}}"
+
+  - id: "enter_city"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      resource_id: "city"
+    text: "{{city}}"
+
+  - id: "scroll_to_create_account_btn"
+    action: "human_swipe"
+    direction: "up"
+    distance_ratio: 0.50
+
+  - id: "enter_zipcode"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      resource_id: "zipcode"
+    text: "{{zipcode}}"
+
+  - id: "enter_mobile_phone"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      resource_id: "mobile_number"
+    text: "{{mobile_number}}"
+
+  - id: "tap_create_account_button"
+    action: "human_tap"
+    timeout_ms: 12000
+    selector:
+      any_of:
+        - resource_id: "create-account"
+        - text_contains: "Create Account"
+
+  - id: "assert_real_account_created"
+    action: "assert_element"
+    timeout_ms: 20000
+    selector:
+      any_of:
+        - resource_id: "account-created"
+        - text_contains: "Account Created"
+        - text_contains: "ACCOUNT CREATED"
+
+  - id: "tap_continue_to_profile"
+    action: "human_tap"
+    timeout_ms: 12000
+    selector:
+      any_of:
+        - resource_id: "continue-button"
+        - text_contains: "Continue"
+
+  - id: "assert_logged_in_as_new_user"
+    action: "assert_element"
+    timeout_ms: 20000
+    selector:
+      text_contains: "Logged in as"

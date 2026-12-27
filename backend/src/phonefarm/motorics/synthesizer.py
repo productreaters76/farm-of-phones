@@ -130,7 +130,7 @@ class HumanMotoricsSynthesizer:
         x0, y0 = self._sample_safe_gaussian_point(bounds)
         duration_ms = self._rng.randint(58, 114)
         mid_count = self._rng.randint(2, 4)
-        total_points = mid_count + 2  # initial contact + middle hold(s) + lift-off
+        total_points = mid_count + 2
 
         points: list[TouchPoint] = []
         cur_x, cur_y = x0, y0
@@ -142,8 +142,10 @@ class HumanMotoricsSynthesizer:
                 major = round(self._rng.uniform(10.4, 12.2), 2)
             elif idx == total_points - 1:
                 t_ms = duration_ms
-                cur_x = round(_clamp(cur_x + self._rng.uniform(-0.6, 0.6), safe_left, safe_right), 2)
-                cur_y = round(_clamp(cur_y + self._rng.uniform(-0.6, 0.6), safe_top, safe_bottom), 2)
+                jx = self._rng.uniform(-0.6, 0.6)
+                jy = self._rng.uniform(-0.6, 0.6)
+                cur_x = round(_clamp(cur_x + jx, safe_left, safe_right), 2)
+                cur_y = round(_clamp(cur_y + jy, safe_top, safe_bottom), 2)
                 pressure = 0.0
                 major = 0.0
             else:
@@ -152,8 +154,10 @@ class HumanMotoricsSynthesizer:
                     points[-1].t_offset_ms + 8,
                     min(duration_ms - 6, int(round(duration_ms * frac))),
                 )
-                cur_x = round(_clamp(cur_x + self._rng.uniform(-0.9, 0.9), safe_left, safe_right), 2)
-                cur_y = round(_clamp(cur_y + self._rng.uniform(-0.9, 0.9), safe_top, safe_bottom), 2)
+                jx = self._rng.uniform(-0.9, 0.9)
+                jy = self._rng.uniform(-0.9, 0.9)
+                cur_x = round(_clamp(cur_x + jx, safe_left, safe_right), 2)
+                cur_y = round(_clamp(cur_y + jy, safe_top, safe_bottom), 2)
                 pressure = round(self._rng.uniform(0.70, 0.88), 3)
                 major = round(self._rng.uniform(13.6, 16.0), 2)
 
@@ -170,7 +174,73 @@ class HumanMotoricsSynthesizer:
         self._last_touch_pos = (cur_x, cur_y)
         return TouchPathCommandPayload(gesture_kind="tap", points=points)
 
-    def synthesize_point_tap(self, x: float, y: float, screen: ScreenInfo) -> TouchPathCommandPayload:
+    def synthesize_long_press(
+        self,
+        bounds: UiBounds,
+        duration_ms: int = 750,
+    ) -> TouchPathCommandPayload:
+        """Synthesize a sustained human finger press with physiological micro-tremor."""
+        hold_ms = max(350, int(duration_ms))
+        w = float(max(1, bounds.width))
+        h = float(max(1, bounds.height))
+        safe_left = bounds.left + 0.15 * w
+        safe_right = bounds.left + 0.85 * w
+        safe_top = bounds.top + 0.15 * h
+        safe_bottom = bounds.top + 0.85 * h
+
+        x0, y0 = self._sample_safe_gaussian_point(bounds)
+        hold_samples = max(6, min(20, hold_ms // 85))
+        total_points = hold_samples + 2
+
+        points: list[TouchPoint] = []
+        cur_x, cur_y = x0, y0
+        last_t = -1
+
+        for idx in range(total_points):
+            if idx == 0:
+                t_ms = 0
+                pressure = round(self._rng.uniform(0.42, 0.54), 3)
+                major = round(self._rng.uniform(11.0, 12.8), 2)
+            elif idx == total_points - 1:
+                t_ms = max(last_t + 1, hold_ms)
+                jx = self._rng.uniform(-0.5, 0.5)
+                jy = self._rng.uniform(-0.5, 0.5)
+                cur_x = round(_clamp(cur_x + jx, safe_left, safe_right), 2)
+                cur_y = round(_clamp(cur_y + jy, safe_top, safe_bottom), 2)
+                pressure = 0.0
+                major = 0.0
+            else:
+                frac = idx / (total_points - 1)
+                t_ms = max(last_t + 15, min(hold_ms - 10, int(round(hold_ms * frac))))
+                cur_x = round(
+                    _clamp(x0 + self._rng.gauss(0.0, 0.55), safe_left, safe_right), 2
+                )
+                cur_y = round(
+                    _clamp(y0 + self._rng.gauss(0.0, 0.55), safe_top, safe_bottom), 2
+                )
+                pressure = round(self._rng.uniform(0.76, 0.91), 3)
+                major = round(self._rng.uniform(14.5, 16.8), 2)
+
+            last_t = t_ms
+            points.append(
+                TouchPoint(
+                    t_offset_ms=t_ms,
+                    x=cur_x,
+                    y=cur_y,
+                    pressure=pressure,
+                    touch_major=major,
+                )
+            )
+
+        self._last_touch_pos = (cur_x, cur_y)
+        return TouchPathCommandPayload(gesture_kind="long_press", points=points)
+
+    def synthesize_point_tap(
+        self,
+        x: float,
+        y: float,
+        screen: ScreenInfo,
+    ) -> TouchPathCommandPayload:
         """Synthesize a human tap around a manual operator point on the canvas."""
         pad = 14
         bounds = UiBounds(
@@ -210,8 +280,9 @@ class HumanMotoricsSynthesizer:
             start[1] + 0.68 * dy + 0.96 * arc_offset * ny,
         )
 
-        # ~100 Hz digitizer sampling across 320..560 ms human swipe
-        duration_ms = int(round(_clamp(240.0 + 0.19 * chord_len + self._rng.uniform(-35.0, 45.0), 300.0, 620.0)))
+        duration_ms = int(
+            round(_clamp(240.0 + 0.19 * chord_len + self._rng.uniform(-35.0, 45.0), 300.0, 620.0))
+        )
         num_points = int(round(_clamp(duration_ms / 11.0, 30.0, 56.0)))
 
         points: list[TouchPoint] = []
@@ -226,7 +297,6 @@ class HumanMotoricsSynthesizer:
             s = _minimum_jerk_progress(tau)
             bx, by = _cubic_bezier(start, p1, p2, end, s)
 
-            # Damp micro-tremor near contact and release
             envelope = math.sin(math.pi * tau)
             tremor_x = self._rng.gauss(0.0, 0.85) * envelope
             tremor_y = self._rng.gauss(0.0, 0.85) * envelope
@@ -238,7 +308,10 @@ class HumanMotoricsSynthesizer:
                 pressure = 0.0
                 major = 0.0
             else:
-                pressure = round(_clamp(0.45 + 0.38 * envelope + self._rng.uniform(-0.03, 0.03), 0.32, 0.94), 3)
+                pressure = round(
+                    _clamp(0.45 + 0.38 * envelope + self._rng.uniform(-0.03, 0.03), 0.32, 0.94),
+                    3,
+                )
                 major = round(11.5 + 4.2 * envelope, 2)
 
             points.append(
@@ -293,13 +366,12 @@ class HumanMotoricsSynthesizer:
         return self.synthesize_swipe_between((x_start, y_start), (x_end, y_end), screen)
 
     def synthesize_typing(self, text: str) -> TypeSequenceCommandPayload:
-        """Synthesize character-by-character human typing rhythm."""
+        """Synthesize character-by-character human typing rhythm (UTF-8 / Cyrillic & ASCII)."""
         if not text:
             raise ValueError("Cannot synthesize typing for empty string")
 
         wpm_low, wpm_high = self.profile.typing_wpm_range
         wpm = self._rng.uniform(float(wpm_low), float(wpm_high))
-        # Soft keyboard thumb typing cadence: ~120..220 ms base inter-key delay
         base_delay = 60000.0 / max(20.0, wpm * 6.5)
 
         keystrokes: list[KeystrokeItem] = []
@@ -309,12 +381,10 @@ class HumanMotoricsSynthesizer:
             else:
                 jitter = self._rng.gauss(0.0, 28.0)
                 delay = base_delay + jitter
-                # Shift / symbol / layer-switch overhead on mobile keyboard
                 if ch.isupper():
                     delay += self._rng.uniform(45.0, 95.0)
                 elif not ch.isalnum():
                     delay += self._rng.uniform(70.0, 145.0)
-                # Occasional micro-hesitation between words or every ~5-7 chars
                 if ch in (" ", ".", "@", "_", "-") or self._rng.random() < 0.14:
                     delay += self._rng.uniform(110.0, 240.0)
                 delay_ms = int(round(_clamp(delay, 45.0, 620.0)))

@@ -15,6 +15,24 @@ from pydantic import BaseModel, ConfigDict, Field
 from phonefarm.domain.pfdp import PfvfCodec, PfvfDecodeError, UiBounds, decode_pfvf_frame
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_JPEG_SOI = b"\xff\xd8"
+_JPEG_SOF_MARKERS = frozenset(
+    {
+        0xC0,
+        0xC1,
+        0xC2,
+        0xC3,
+        0xC5,
+        0xC6,
+        0xC7,
+        0xC9,
+        0xCA,
+        0xCB,
+        0xCD,
+        0xCE,
+        0xCF,
+    }
+)
 _NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
 
 
@@ -39,6 +57,67 @@ def _parse_float(raw: str | None, default: float = 0.0) -> float:
         return default
     match = _NUM_RE.search(raw)
     return float(match.group(0)) if match else default
+
+
+def _probe_raster_dimensions(image_bytes: bytes) -> tuple[int, int] | None:
+    """Extract actual pixel `(width, height)` from PNG IHDR or JPEG SOF markers."""
+    if image_bytes.startswith(_PNG_SIGNATURE) and len(image_bytes) >= 24:
+        if image_bytes[12:16] == b"IHDR":
+            w, h = struct.unpack(">II", image_bytes[16:24])
+            if w > 0 and h > 0:
+                return int(w), int(h)
+        return None
+
+    if image_bytes.startswith(_JPEG_SOI):
+        idx = 2
+        total = len(image_bytes)
+        while idx + 4 <= total:
+            if image_bytes[idx] != 0xFF:
+                idx += 1
+                continue
+            while idx < total and image_bytes[idx] == 0xFF:
+                idx += 1
+            if idx >= total:
+                break
+            marker = image_bytes[idx]
+            idx += 1
+            if marker in (0xD8, 0xD9) or (0xD0 <= marker <= 0xD7):
+                continue
+            if idx + 2 > total:
+                break
+            seg_len = struct.unpack(">H", image_bytes[idx : idx + 2])[0]
+            if seg_len < 2 or idx + seg_len > total:
+                break
+            if marker in _JPEG_SOF_MARKERS and seg_len >= 7:
+                h, w = struct.unpack(">HH", image_bytes[idx + 3 : idx + 7])
+                if w > 0 and h > 0:
+                    return int(w), int(h)
+            idx += seg_len
+    return None
+
+
+def _scale_ocr_box(
+    bounds: UiBounds,
+    *,
+    img_size: tuple[int, int] | None,
+    frame_size: tuple[int, int],
+) -> UiBounds:
+    """Scale raster OCR coordinates (e.g. 540x1212 JPEG) to logical screen bounds (1080x2424)."""
+    frame_w, frame_h = max(2, frame_size[0]), max(2, frame_size[1])
+    if img_size is None or img_size[0] <= 0 or img_size[1] <= 0 or img_size == frame_size:
+        left = max(0, min(frame_w - 1, bounds.left))
+        top = max(0, min(frame_h - 1, bounds.top))
+        right = max(left + 1, min(frame_w, bounds.right))
+        bottom = max(top + 1, min(frame_h, bounds.bottom))
+        return UiBounds(left=left, top=top, right=right, bottom=bottom)
+
+    sx = frame_w / float(img_size[0])
+    sy = frame_h / float(img_size[1])
+    left = max(0, min(frame_w - 1, int(round(bounds.left * sx))))
+    top = max(0, min(frame_h - 1, int(round(bounds.top * sy))))
+    right = max(left + 1, min(frame_w, int(round(bounds.right * sx))))
+    bottom = max(top + 1, min(frame_h, int(round(bounds.bottom * sy))))
+    return UiBounds(left=left, top=top, right=right, bottom=bottom)
 
 
 def _extract_from_svg(svg_bytes: bytes, frame_w: int, frame_h: int) -> list[OcrTextBlock]:
@@ -127,7 +206,11 @@ def _extract_png_text_metadata(png_bytes: bytes) -> list[OcrTextBlock]:
     return []
 
 
-def _extract_via_tesseract_cli(image_bytes: bytes, frame_w: int, frame_h: int) -> list[OcrTextBlock]:
+def _extract_via_tesseract_cli(
+    image_bytes: bytes,
+    frame_w: int,
+    frame_h: int,
+) -> list[OcrTextBlock]:
     tesseract_bin = shutil.which("tesseract")
     if not tesseract_bin:
         return []
@@ -152,6 +235,10 @@ def _extract_via_tesseract_cli(image_bytes: bytes, frame_w: int, frame_h: int) -
     except Exception:
         return []
 
+    img_size = _probe_raster_dimensions(image_bytes)
+    raw_max_w = img_size[0] if img_size is not None else frame_w
+    raw_max_h = img_size[1] if img_size is not None else frame_h
+
     lines = proc.stdout.decode("utf-8", errors="replace").splitlines()
     blocks: list[OcrTextBlock] = []
     for line in lines[1:]:
@@ -165,16 +252,25 @@ def _extract_via_tesseract_cli(image_bytes: bytes, frame_w: int, frame_h: int) -
             conf = float(cols[10])
             if conf < 25.0:
                 continue
-            left = max(0, min(frame_w - 1, int(cols[6])))
-            top = max(0, min(frame_h - 1, int(cols[7])))
+            left = max(0, min(raw_max_w - 1, int(cols[6])))
+            top = max(0, min(raw_max_h - 1, int(cols[7])))
             w = max(1, int(cols[8]))
             h = max(1, int(cols[9]))
-            right = min(frame_w, left + w)
-            bottom = min(frame_h, top + h)
+            raw_box = UiBounds(
+                left=left,
+                top=top,
+                right=min(raw_max_w, left + w),
+                bottom=min(raw_max_h, top + h),
+            )
+            scaled_box = _scale_ocr_box(
+                raw_box,
+                img_size=img_size,
+                frame_size=(frame_w, frame_h),
+            )
             blocks.append(
                 OcrTextBlock(
                     text=word,
-                    bounds=UiBounds(left=left, top=top, right=right, bottom=bottom),
+                    bounds=scaled_box,
                     confidence=min(1.0, max(0.0, conf / 100.0)),
                 )
             )

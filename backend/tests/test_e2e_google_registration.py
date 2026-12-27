@@ -25,7 +25,7 @@ def _find_free_port() -> int:
 
 async def test_full_e2e_google_registration_over_real_websockets_and_rest() -> None:
     repo_root = Path(__file__).resolve().parents[2]
-    scenarios_dir = repo_root / "scenarios"
+    scenarios_dir = Path(__file__).resolve().parent / "fixtures" / "legacy_scenarios"
     static_dir = repo_root / "frontend" / "dist"
     app = create_app(scenarios_dir=scenarios_dir, static_dir=static_dir)
     port = _find_free_port()

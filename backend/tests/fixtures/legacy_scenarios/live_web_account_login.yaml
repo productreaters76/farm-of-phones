@@ -1,0 +1,80 @@
+schema_version: "1.1"
+id: "live_web_account_login"
+name: "2. Живой вход в готовый аккаунт (automationexercise.com / Веб)"
+description: "Вход в реально существующий веб-аккаунт через мобильный браузер по PFDP/1.0 (логин и пароль по умолчанию уже зарегистрированы и готовы к проверке)"
+
+variables:
+  login_url: "https://automationexercise.com/login"
+  email: "phonefarm.verified.20261220@mailinator.com"
+  password: "PfLive!Pass2026"
+  expected_logged_in_text: "Logged in as"
+
+human_profile:
+  reading_pause_ms: [350, 900]
+  typing_wpm_range: [40, 62]
+  tap_gaussian_sigma: 0.16
+  swipe_curvature: [0.06, 0.15]
+
+steps:
+  - id: "open_login_page"
+    action: "launch_app"
+    package: "com.android.chrome"
+    screen_hint: "{{login_url}}"
+
+  - id: "logout_if_session_active"
+    action: "human_tap"
+    optional: true
+    timeout_ms: 1500
+    selector:
+      any_of:
+        - class_name: "android.widget.Button"
+          text_contains: "Logout"
+        - class_name: "android.widget.Button"
+          text_contains: "Выйти"
+
+  - id: "wait_for_login_email_field"
+    action: "wait_for_element"
+    timeout_ms: 20000
+    selector:
+      any_of:
+        - resource_id: "login-email"
+        - resource_id: "email"
+        - resource_id: "username"
+        - content_desc: "Email Address"
+
+  - id: "type_account_email"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      any_of:
+        - resource_id: "login-email"
+        - resource_id: "email"
+        - resource_id: "username"
+        - content_desc: "Email Address"
+    text: "{{email}}"
+
+  - id: "type_account_password"
+    action: "human_type"
+    timeout_ms: 12000
+    selector:
+      any_of:
+        - resource_id: "login-password"
+        - resource_id: "password"
+        - content_desc: "Password"
+    text: "{{password}}"
+
+  - id: "tap_login_submit"
+    action: "human_tap"
+    timeout_ms: 12000
+    selector:
+      any_of:
+        - resource_id: "login-button"
+        - text: "Login"
+        - text: "Войти"
+        - text: "Sign in"
+
+  - id: "verify_account_logged_in"
+    action: "assert_element"
+    timeout_ms: 20000
+    selector:
+      text_contains: "{{expected_logged_in_text}}"
