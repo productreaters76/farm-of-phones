@@ -1,6 +1,6 @@
-"""Persistent LLM Self-Learning Experience Memory (`LlmExperienceStore`) and
+"""Persistent LLM Self-Learning Experience Memory (`LlmExperienceStore`) on PostgreSQL 17 and
 `MonotonicImprovementRatchet` ensuring every feedback iteration strictly improves or preserves
-verified domain performance without repeating failed selectors (`Track 07.E` + `Track 09`).
+verified domain performance without repeating failed selectors (`Track 07.E` .. `Track 12`).
 """
 
 from __future__ import annotations
@@ -8,15 +8,16 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from phonefarm.db.sql_adapter import DatabaseBackendKind, SqlAdapter, build_sql_adapter
 from phonefarm.domain.entity_vault import normalize_service_domain
 
 ExperienceOutcomeKind = Literal["success", "failure"]
@@ -180,27 +181,26 @@ class MonotonicImprovementRatchet:
 
 
 class LlmExperienceStore:
-    """Thread-safe and multi-process-safe SQLite WAL ledger of LLM/САР successes and failures."""
+    """Thread-safe and multi-process-safe PostgreSQL ledger of LLM/САР successes and failures."""
 
-    def __init__(self, db_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        db_path: Path | None = None,
+        *,
+        dsn: str | None = None,
+        schema: str = "public",
+    ) -> None:
         self._db_path = db_path
+        self._dsn = (dsn or "").strip() or None
+        self._schema = schema
         self._lock = threading.RLock()
-        if db_path is not None:
-            db_path.parent.mkdir(parents=True, exist_ok=True)
-            target = str(db_path)
-        else:
-            target = ":memory:"
-        self._conn = sqlite3.connect(target, check_same_thread=False, timeout=15.0)
-        self._conn.row_factory = sqlite3.Row
+        self._db: SqlAdapter = build_sql_adapter(dsn=self._dsn, schema=schema, db_path=db_path)
         with self._lock:
-            self._conn.execute("PRAGMA journal_mode=WAL;")
-            self._conn.execute("PRAGMA synchronous=NORMAL;")
-            self._conn.execute("PRAGMA busy_timeout=15000;")
-            self._conn.execute(
+            self._db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS llm_experience (
                     record_id TEXT PRIMARY KEY,
-                    timestamp_ms INTEGER NOT NULL,
+                    timestamp_ms BIGINT NOT NULL,
                     service_domain TEXT NOT NULL,
                     step_suffix TEXT NOT NULL,
                     action_kind TEXT NOT NULL,
@@ -211,22 +211,57 @@ class LlmExperienceStore:
                     screen_signature TEXT NOT NULL,
                     detail_ru TEXT NOT NULL,
                     iteration INTEGER NOT NULL,
-                    score_before REAL,
-                    score_after REAL
+                    score_before DOUBLE PRECISION,
+                    score_after DOUBLE PRECISION
                 )
                 """
             )
-            self._conn.execute(
+            self._db.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_llm_exp_domain_step
                 ON llm_experience (service_domain, step_suffix, outcome)
                 """
             )
-            self._conn.commit()
+
+    @property
+    def backend_kind(self) -> DatabaseBackendKind:
+        return self._db.backend_kind
 
     def close(self) -> None:
         with self._lock:
-            self._conn.close()
+            self._db.close()
+
+    def upsert_historical_record(self, rec: ExperienceOutcomeRecord) -> None:
+        """Idempotently import a historical experience record preserving its `record_id`."""
+        sel_key = canonical_selector_key(rec.selector)
+        sel_hash = hashlib.sha256(sel_key.encode("utf-8")).hexdigest()[:24] if sel_key else ""
+        with self._lock:
+            self._db.execute(
+                """
+                INSERT INTO llm_experience (
+                    record_id, timestamp_ms, service_domain, step_suffix, action_kind,
+                    outcome, selector_key, selector_json, branch_key, screen_signature,
+                    detail_ru, iteration, score_before, score_after
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT(record_id) DO NOTHING
+                """,
+                (
+                    rec.record_id,
+                    rec.timestamp_ms,
+                    _norm_domain(rec.service_domain),
+                    rec.step_suffix.strip() or "unknown_step",
+                    rec.action_kind.strip() or "step_attempt",
+                    rec.outcome,
+                    sel_hash,
+                    sel_key,
+                    rec.branch_key or "",
+                    rec.screen_signature,
+                    rec.detail_ru[:300],
+                    max(0, rec.iteration),
+                    rec.score_before,
+                    rec.score_after,
+                ),
+            )
 
     def record_outcome(
         self,
@@ -271,13 +306,13 @@ class LlmExperienceStore:
             score_after=score_after,
         )
         with self._lock:
-            self._conn.execute(
+            self._db.execute(
                 """
                 INSERT INTO llm_experience (
                     record_id, timestamp_ms, service_domain, step_suffix, action_kind,
                     outcome, selector_key, selector_json, branch_key, screen_signature,
                     detail_ru, iteration, score_before, score_after
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     rec.record_id,
@@ -296,7 +331,6 @@ class LlmExperienceStore:
                     rec.score_after,
                 ),
             )
-            self._conn.commit()
         return rec
 
     def is_selector_known_failed(
@@ -313,15 +347,15 @@ class LlmExperienceStore:
         sel_key = canonical_selector_key(selector)
         sel_hash = hashlib.sha256(sel_key.encode("utf-8")).hexdigest()[:24]
         with self._lock:
-            rows = self._conn.execute(
+            rows = self._db.fetchall(
                 """
                 SELECT outcome, COUNT(*) AS cnt
                 FROM llm_experience
-                WHERE service_domain = ? AND step_suffix = ? AND selector_key = ?
+                WHERE service_domain = %s AND step_suffix = %s AND selector_key = %s
                 GROUP BY outcome
                 """,
                 (norm_domain, cleaned_suffix, sel_hash),
-            ).fetchall()
+            )
         counts = {str(r["outcome"]): int(r["cnt"]) for r in rows}
         return counts.get("failure", 0) > 0 and counts.get("success", 0) == 0
 
@@ -336,51 +370,53 @@ class LlmExperienceStore:
         norm_domain = _norm_domain(service_domain)
         cleaned_suffix = step_suffix.strip()
         with self._lock:
-            # Verified successes on this domain/step OR cross-service steps with same suffix
             if cleaned_suffix:
-                succ_rows = self._conn.execute(
+                succ_rows = self._db.fetchall(
                     """
                     SELECT service_domain, step_suffix, action_kind,
                            selector_json, branch_key, detail_ru
                     FROM llm_experience
-                    WHERE outcome = 'success' AND (service_domain = ? OR step_suffix = ?)
-                    ORDER BY (service_domain = ? AND step_suffix = ?) DESC, timestamp_ms DESC
-                    LIMIT ?
+                    WHERE outcome = 'success' AND (service_domain = %s OR step_suffix = %s)
+                    ORDER BY CASE
+                        WHEN service_domain = %s AND step_suffix = %s THEN 1
+                        ELSE 0
+                    END DESC, timestamp_ms DESC
+                    LIMIT %s
                     """,
                     (norm_domain, cleaned_suffix, norm_domain, cleaned_suffix, limit * 2),
-                ).fetchall()
-                fail_rows = self._conn.execute(
+                )
+                fail_rows = self._db.fetchall(
                     """
                     SELECT step_suffix, action_kind, selector_json, branch_key, detail_ru
                     FROM llm_experience
-                    WHERE outcome = 'failure' AND service_domain = ? AND step_suffix = ?
+                    WHERE outcome = 'failure' AND service_domain = %s AND step_suffix = %s
                     ORDER BY timestamp_ms DESC
-                    LIMIT ?
+                    LIMIT %s
                     """,
                     (norm_domain, cleaned_suffix, limit * 2),
-                ).fetchall()
+                )
             else:
-                succ_rows = self._conn.execute(
+                succ_rows = self._db.fetchall(
                     """
                     SELECT service_domain, step_suffix, action_kind,
                            selector_json, branch_key, detail_ru
                     FROM llm_experience
-                    WHERE outcome = 'success' AND service_domain = ?
+                    WHERE outcome = 'success' AND service_domain = %s
                     ORDER BY timestamp_ms DESC
-                    LIMIT ?
+                    LIMIT %s
                     """,
                     (norm_domain, limit * 2),
-                ).fetchall()
-                fail_rows = self._conn.execute(
+                )
+                fail_rows = self._db.fetchall(
                     """
                     SELECT step_suffix, action_kind, selector_json, branch_key, detail_ru
                     FROM llm_experience
-                    WHERE outcome = 'failure' AND service_domain = ?
+                    WHERE outcome = 'failure' AND service_domain = %s
                     ORDER BY timestamp_ms DESC
-                    LIMIT ?
+                    LIMIT %s
                     """,
                     (norm_domain, limit * 2),
-                ).fetchall()
+                )
 
         verified_successes: list[dict[str, Any]] = []
         seen_succ: set[str] = set()
@@ -439,29 +475,29 @@ class LlmExperienceStore:
         with self._lock:
             if service_domain and service_domain.strip():
                 dom = normalize_service_domain(service_domain)
-                rows = self._conn.execute(
+                rows = self._db.fetchall(
                     """
                     SELECT * FROM llm_experience
-                    WHERE service_domain = ?
+                    WHERE service_domain = %s
                     ORDER BY timestamp_ms DESC
-                    LIMIT ?
+                    LIMIT %s
                     """,
                     (dom, max(1, limit)),
-                ).fetchall()
+                )
             else:
-                rows = self._conn.execute(
+                rows = self._db.fetchall(
                     """
                     SELECT * FROM llm_experience
                     ORDER BY timestamp_ms DESC
-                    LIMIT ?
+                    LIMIT %s
                     """,
                     (max(1, limit),),
-                ).fetchall()
+                )
         return [self._row_to_record(r) for r in rows]
 
     def summary(self, *, recent_limit: int = 25) -> ExperienceSummary:
         with self._lock:
-            agg_rows = self._conn.execute(
+            agg_rows = self._db.fetchall(
                 """
                 SELECT
                     service_domain,
@@ -475,15 +511,15 @@ class LlmExperienceStore:
                 GROUP BY service_domain
                 ORDER BY service_domain ASC
                 """
-            ).fetchall()
-            recent_rows = self._conn.execute(
+            )
+            recent_rows = self._db.fetchall(
                 """
                 SELECT * FROM llm_experience
                 ORDER BY timestamp_ms DESC
-                LIMIT ?
+                LIMIT %s
                 """,
                 (max(1, recent_limit),),
-            ).fetchall()
+            )
 
         by_dom: dict[str, DomainExperienceStats] = {}
         total_succ = 0
@@ -511,7 +547,7 @@ class LlmExperienceStore:
         )
 
     @staticmethod
-    def _row_to_record(row: sqlite3.Row) -> ExperienceOutcomeRecord:
+    def _row_to_record(row: Mapping[str, Any]) -> ExperienceOutcomeRecord:
         raw_sel = str(row["selector_json"] or "")
         sel_obj = json.loads(raw_sel) if raw_sel else None
         raw_outcome = str(row["outcome"])

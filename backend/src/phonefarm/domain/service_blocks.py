@@ -828,6 +828,7 @@ def _build_service_action_steps(
     b_title = block.title.strip() or f"{svc.icon} {svc.name} • {act.name}"
 
     resolved_vars: dict[str, str] = {}
+    resolved_var_names: dict[str, str] = {}
     for param in act.parameters:
         val = block.params.get(param.key, param.default_value)
         var_name = _allocate_var(
@@ -837,6 +838,7 @@ def _build_service_action_steps(
             val,
             force_namespace=(param.key in shared_param_keys),
         )
+        resolved_var_names[param.key] = var_name
         resolved_vars[param.key] = f"{{{{{var_name}}}}}"
 
     def _meta(
@@ -908,6 +910,16 @@ def _build_service_action_steps(
                     "action": "launch_app",
                     "package": "com.android.chrome",
                     "screen_hint": login_url,
+                    "credential_binding": {
+                        "service_domain": "automationexercise.com",
+                        "login_url": block.params.get(
+                            "login_url", "https://automationexercise.com/login"
+                        ),
+                        "login_var": resolved_var_names["email"],
+                        "password_var": resolved_var_names["password"],
+                        "require_login": True,
+                        "require_password": True,
+                    },
                 },
                 {
                     **_meta("Дождаться загрузки сайта", domain="automationexercise.com"),

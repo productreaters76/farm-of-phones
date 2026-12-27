@@ -3,22 +3,22 @@ name: "AutomationExercise (Веб-магазин)"
 icon: "🛒"
 category: "web"
 package: "com.android.chrome"
-description: "Боевой e-commerce сайт automationexercise.com для входа, выхода и полной регистрации через мобильный Chrome и Gboard /dev/uinput."
+description: "Боевой e-commerce сайт automationexercise.com для входа, выхода и полной регистрации через мобильный Chrome и Gboard /dev/uinput (доступы в PostgreSQL EntityVaultDB)."
 actions:
   - id: "login"
     intent: "login"
     name: "Вход в аккаунт"
-    description: "Умный вход с проверкой активной сессии (развилка Выход+Вход или Пропуск), опциональной AI-развилкой и набором логина/пароля по кнопкам Gboard."
+    description: "Умный вход с проверкой активной сессии, подгрузкой пароля из PostgreSQL EntityVaultDB и набором логина/пароля по кнопкам Gboard."
     supports_ai_branch: true
     supports_session_policy: true
     default_session_policy: "relogin"
     parameters:
       - key: "email"
-        label_ru: "Email аккаунта"
+        label_ru: "Email аккаунта (пусто = из PostgreSQL БД)"
         default_value: "phonefarm.verified.20261220@mailinator.com"
       - key: "password"
-        label_ru: "Пароль аккаунта"
-        default_value: "PfLive!Pass2026"
+        label_ru: "Пароль аккаунта (пусто = из PostgreSQL БД)"
+        default_value: ""
         secret: true
       - key: "login_url"
         label_ru: "URL страницы входа"
@@ -48,7 +48,7 @@ actions:
         default_value: "phonefarm.pixel10a.new@mailinator.com"
       - key: "password"
         label_ru: "Пароль нового аккаунта"
-        default_value: "PfLive!User2026"
+        default_value: ""
         secret: true
       - key: "first_name"
         label_ru: "Имя"

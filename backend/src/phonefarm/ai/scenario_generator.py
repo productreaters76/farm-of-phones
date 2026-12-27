@@ -1,4 +1,4 @@
-"""Make.com-style AI Scenario Generator powered by Grok 4.7 + Preset Blueprints (Track 06-07)."""
+"""Make.com-style AI Scenario Generator powered by Grok 4.7 + Preset Blueprints (Track 06-12)."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ class AiGeneratedScenarioResult(BaseModel):
 
 
 def build_default_presets() -> list[ScenarioPresetSpec]:
-    """Return built-in Make.com-style scenario presets."""
+    """Return built-in Make.com-style scenario presets (credentials resolved via PostgreSQL)."""
     return [
         ScenarioPresetSpec(
             id="preset_adaptive_multi_service_login",
@@ -78,7 +78,7 @@ def build_default_presets() -> list[ScenarioPresetSpec]:
             icon="🌐",
             description_ru=(
                 "Многосервисный конвейер с изоляцией сбоев, доменной памятью, базой "
-                "сущностей EntityVaultDB и самокоррекцией САР."
+                "PostgreSQL EntityVaultDB и самокоррекцией САР."
             ),
             sample_prompt_ru=(
                 "Прогони адаптивный вход последовательно по сервисам google.com, ya.ru, "
@@ -184,7 +184,7 @@ def build_default_presets() -> list[ScenarioPresetSpec]:
             icon="🛒",
             description_ru=(
                 "Автоматический выход при активной сессии, AI-развилка Grok "
-                "и вход реальными нажатиями по Gboard."
+                "и вход с подгрузкой пароля из PostgreSQL EntityVaultDB."
             ),
             sample_prompt_ru=(
                 "Войди в аккаунт магазина automationexercise.com (если уже вошли — "
@@ -200,7 +200,7 @@ def build_default_presets() -> list[ScenarioPresetSpec]:
                     ai_enabled=True,
                     params={
                         "email": "phonefarm.verified.20261220@mailinator.com",
-                        "password": "PfLive!Pass2026",
+                        "password": "",
                         "login_url": "https://automationexercise.com/login",
                     },
                 ),
@@ -235,7 +235,7 @@ def build_default_presets() -> list[ScenarioPresetSpec]:
                     params={
                         "account_name": "Alexey Smirnov",
                         "email": _fresh_email(),
-                        "password": "PfLive!User2026",
+                        "password": "",
                         "first_name": "Alexey",
                         "last_name": "Smirnov",
                         "address": "Nevsky Prospect 28",

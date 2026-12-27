@@ -1,13 +1,30 @@
-"""Host-agnostic environment configuration for PhoneFarm Core, AI Gateway, and modular toggles."""
+"""Host-agnostic environment config for PhoneFarm Core, PostgreSQL, and AI Gateway."""
 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse, urlunparse
 
 from pydantic import BaseModel, ConfigDict, Field
 
 AiProtocolName = Literal["responses", "chat_completions"]
+
+
+def load_dotenv_into_environ(dotenv_path: Path) -> None:
+    """Load `.env` key=value lines into `os.environ` without overwriting existing env vars."""
+    if not dotenv_path.is_file():
+        return
+    for raw_line in dotenv_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        clean_key = key.strip()
+        clean_val = val.strip().strip('"').strip("'")
+        if clean_key and clean_key not in os.environ:
+            os.environ[clean_key] = clean_val
 
 
 def _parse_bool_env(name: str, default: bool) -> bool:
@@ -44,6 +61,9 @@ class CoreSettings(BaseModel):
     dashboard_password: str = ""
     node_label: str = "local-dev"
 
+    # Primary relational database (PostgreSQL 17 DSN: postgresql://user:pass@127.0.0.1:5439/phonefarm)
+    database_url: str = ""
+
     # AI Supervisor & Gateway configuration (OpenAI Responses / Chat Completions compatible)
     ai_base_url: str = "https://apiai.cods.live/v1"
     ai_api_key: str = ""
@@ -70,6 +90,21 @@ class CoreSettings(BaseModel):
             return "***"
         return f"{key[:6]}...{key[-6:]}"
 
+    def masked_database_url(self) -> str:
+        raw = self.database_url.strip()
+        if not raw:
+            return ""
+        try:
+            parsed = urlparse(raw)
+            if parsed.password:
+                netloc = f"{parsed.username or ''}:***@{parsed.hostname or ''}"
+                if parsed.port:
+                    netloc = f"{netloc}:{parsed.port}"
+                return urlunparse(parsed._replace(netloc=netloc))
+        except Exception:
+            return "postgresql://***"
+        return raw
+
     @classmethod
     def from_env(cls) -> CoreSettings:
         raw_port = os.environ.get("PHONEFARM_PORT", "8765").strip()
@@ -90,6 +125,7 @@ class CoreSettings(BaseModel):
             agent_token=os.environ.get("PHONEFARM_AGENT_TOKEN", "").strip(),
             dashboard_password=os.environ.get("PHONEFARM_DASHBOARD_PASSWORD", "").strip(),
             node_label=os.environ.get("PHONEFARM_NODE_LABEL", "local-dev").strip() or "local-dev",
+            database_url=os.environ.get("PHONEFARM_DATABASE_URL", "").strip(),
             ai_base_url=(
                 os.environ.get("PHONEFARM_AI_BASE_URL", "https://apiai.cods.live/v1").strip()
                 or "https://apiai.cods.live/v1"

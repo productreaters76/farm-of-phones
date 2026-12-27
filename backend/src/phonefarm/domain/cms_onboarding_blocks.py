@@ -6,7 +6,7 @@ Supports:
 - WooCommerce & custom CMS registration forms (`reg_username`, `reg_email`, optional
   `reg_password` / `user_pass`, GDPR / privacy consent checkbox).
 - Automatic binding of the smartphone's verified email (`google.com` / `ya.ru` / `proton.me`)
-  from `EntityVaultDB` when `email` is `"auto"` or empty.
+  and password storage in PostgreSQL `EntityVaultDB` (no plaintext passwords in YAML).
 - Fast `skip_if_active` session reuse, `DomainProfileSpec.step_overrides` self-learning memory,
   and strict Human-in-the-Loop (`pause_for_operator`) handoff on any CAPTCHA / anti-bot gate.
 """
@@ -161,26 +161,44 @@ def build_universal_cms_register_steps(
         "changeme",
         "<password>",
     )
-    stored_pwd = raw_pwd if has_explicit_pwd else generate_strong_onboarding_password()
 
     if entity_vault is not None and domain != "generic":
-        entity_vault.upsert_credentials(
-            device_id="*",
-            service_domain=domain,
-            login=username_val,
-            password=stored_pwd,
-            display_name=f"{username_val} ({domain})",
-            extra_fields={
-                "registered_email": resolved_email,
-                "cms_hint": cms_hint,
-                "onboarding_status": "pending_verification",
-            },
-        )
+        existing_cred = entity_vault.get_credentials("*", domain, include_wildcard_fallback=False)
+        if (
+            existing_cred is not None
+            and existing_cred.extra_fields.get("onboarding_status") == "verified"
+        ):
+            stored_pwd = raw_pwd if has_explicit_pwd else existing_cred.password
+        else:
+            stored_pwd = (
+                raw_pwd
+                if has_explicit_pwd
+                else (
+                    existing_cred.password
+                    if existing_cred is not None and existing_cred.password.strip()
+                    else generate_strong_onboarding_password()
+                )
+            )
+            entity_vault.upsert_credentials(
+                device_id="*",
+                service_domain=domain,
+                login=username_val,
+                password=stored_pwd,
+                display_name=f"{username_val} ({domain})",
+                extra_fields={
+                    "registered_email": resolved_email,
+                    "cms_hint": cms_hint,
+                    "onboarding_status": "pending_verification",
+                },
+            )
+        yaml_pwd_val = raw_pwd if has_explicit_pwd else ""
+    else:
+        yaml_pwd_val = raw_pwd if has_explicit_pwd else generate_strong_onboarding_password()
 
     url_var = allocate_var(variables, p, "site_url", raw_url, force_namespace=True)
     uname_var = allocate_var(variables, p, "username", username_val, force_namespace=True)
     email_var = allocate_var(variables, p, "email", resolved_email, force_namespace=True)
-    pwd_var = allocate_var(variables, p, "password", stored_pwd, force_namespace=True)
+    pwd_var = allocate_var(variables, p, "password", yaml_pwd_val, force_namespace=True)
 
     url_ref = f"{{{{{url_var}}}}}"
     uname_ref = f"{{{{{uname_var}}}}}"
@@ -274,14 +292,25 @@ def build_universal_cms_register_steps(
         ]
     )
 
+    open_step: dict[str, Any] = {
+        **_meta(f"Открыть страницу сайта {domain}"),
+        "id": f"{p}__open_cms_site",
+        "action": "launch_app",
+        "package": "com.android.chrome",
+        "screen_hint": url_ref,
+    }
+    if not yaml_pwd_val and domain != "generic" and (has_explicit_pwd or cms_hint != "wordpress"):
+        open_step["credential_binding"] = {
+            "service_domain": domain,
+            "login_url": raw_url,
+            "login_var": "",
+            "password_var": pwd_var,
+            "require_login": False,
+            "require_password": True,
+        }
+
     steps: list[dict[str, Any]] = [
-        {
-            **_meta(f"Открыть страницу сайта {domain}"),
-            "id": f"{p}__open_cms_site",
-            "action": "launch_app",
-            "package": "com.android.chrome",
-            "screen_hint": url_ref,
-        },
+        open_step,
         {
             **_meta(f"Развилка экрана CMS ({domain})"),
             "id": f"{p}__branch_cms_entry",

@@ -1,25 +1,26 @@
-"""Unified Entity & Credentials Database (`EntityVaultDB`) + Domain Profile Memory
-and Assistive Onboarding Persona / Pre-Submit Credential Persistence (`Track 07` + `Track 09`).
+"""Unified Entity & Credentials Database (`EntityVaultDB`) on PostgreSQL 17 + Domain Profile Memory
+and Assistive Onboarding Persona / Pre-Submit Credential Persistence (`Track 07` .. `Track 12`).
 
-Each smartphone (`device_id`) is treated as a first-class entity in a persistent SQLite WAL
-database (`./data/phonefarm_entities.db`), holding isolated per-device service credentials
-`(device_id, service_domain)` and positive-feedback domain profiles (`google.com`, `ya.ru`,
-`proton.me`, `automationexercise.com`, etc.).
+Each smartphone (`device_id`) is treated as a first-class entity in PostgreSQL
+(`phonefarm-postgres` on `127.0.0.1:5439`), holding isolated per-device and shared (`*`)
+service credentials `(device_id, service_domain)` and positive-feedback domain profiles.
 """
 
 from __future__ import annotations
 
 import json
 import secrets
-import sqlite3
 import string
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from phonefarm.db.sql_adapter import DatabaseBackendKind, SqlAdapter, build_sql_adapter
 
 
 def normalize_service_domain(url_or_domain: str) -> str:
@@ -68,7 +69,7 @@ def mask_secret_value(secret: str) -> str:
 
 
 def generate_strong_onboarding_password(length: int = 16) -> str:
-    """Generate a high-entropy password meeting Google, Yandex ID, Proton, and CMS policies."""
+    """Generate a high-entropy password meeting Google, Yandex ID, Proton, and web policies."""
     eff_len = max(12, length)
     alphabet = string.ascii_letters + string.digits
     core = "".join(secrets.choice(alphabet) for _ in range(eff_len - 4))
@@ -347,41 +348,39 @@ def load_builtin_domain_profiles(blocks_dir: Path | None = None) -> dict[str, Do
 
 
 class EntityVaultDB:
-    """Thread-safe and multi-process-safe SQLite WAL database for entities & domain profiles."""
+    """Thread-safe PostgreSQL database for entities, credentials, and domain profiles."""
 
     def __init__(
         self,
         db_path: Path | None = None,
         *,
+        dsn: str | None = None,
+        schema: str = "public",
         domain_profiles_path: Path | None = None,
         seed_defaults: bool = True,
     ) -> None:
         self._db_path = db_path
+        self._dsn = (dsn or "").strip() or None
+        self._schema = schema
         self._domain_profiles_path = domain_profiles_path
         self._lock = threading.RLock()
-        if db_path is not None:
-            db_path.parent.mkdir(parents=True, exist_ok=True)
-            conn_target = str(db_path)
-        else:
-            conn_target = ":memory:"
-
-        self._conn = sqlite3.connect(conn_target, check_same_thread=False, timeout=15.0)
-        self._conn.row_factory = sqlite3.Row
+        self._db: SqlAdapter = build_sql_adapter(dsn=self._dsn, schema=schema, db_path=db_path)
         with self._lock:
-            self._conn.execute("PRAGMA journal_mode=WAL;")
-            self._conn.execute("PRAGMA synchronous=NORMAL;")
-            self._conn.execute("PRAGMA busy_timeout=15000;")
             self._init_schema()
             self._bootstrap_domain_profiles()
             if seed_defaults:
                 self._seed_verified_defaults()
 
+    @property
+    def backend_kind(self) -> DatabaseBackendKind:
+        return self._db.backend_kind
+
     def close(self) -> None:
         with self._lock:
-            self._conn.close()
+            self._db.close()
 
     def _init_schema(self) -> None:
-        self._conn.executescript(
+        self._db.execute(
             """
             CREATE TABLE IF NOT EXISTS device_entities (
                 device_id TEXT PRIMARY KEY,
@@ -390,9 +389,12 @@ class EntityVaultDB:
                 driver_kind TEXT NOT NULL DEFAULT '',
                 assigned_proxy TEXT NOT NULL DEFAULT '',
                 notes TEXT NOT NULL DEFAULT '',
-                updated_at_ms INTEGER NOT NULL DEFAULT 0
-            );
-
+                updated_at_ms BIGINT NOT NULL DEFAULT 0
+            )
+            """
+        )
+        self._db.execute(
+            """
             CREATE TABLE IF NOT EXISTS entity_credentials (
                 device_id TEXT NOT NULL,
                 service_domain TEXT NOT NULL,
@@ -400,18 +402,20 @@ class EntityVaultDB:
                 password TEXT NOT NULL DEFAULT '',
                 display_name TEXT NOT NULL DEFAULT '',
                 extra_fields_json TEXT NOT NULL DEFAULT '{}',
-                updated_at_ms INTEGER NOT NULL DEFAULT 0,
+                updated_at_ms BIGINT NOT NULL DEFAULT 0,
                 PRIMARY KEY (device_id, service_domain)
-            );
-
+            )
+            """
+        )
+        self._db.execute(
+            """
             CREATE TABLE IF NOT EXISTS domain_profiles (
                 domain TEXT PRIMARY KEY,
                 profile_json TEXT NOT NULL,
-                updated_at_ms INTEGER NOT NULL DEFAULT 0
-            );
+                updated_at_ms BIGINT NOT NULL DEFAULT 0
+            )
             """
         )
-        self._conn.commit()
 
     def _bootstrap_domain_profiles(self) -> None:
         builtin = load_builtin_domain_profiles()
@@ -428,24 +432,23 @@ class EntityVaultDB:
                 pass
 
         for dom, spec in builtin.items():
-            existing = self._conn.execute(
-                "SELECT domain FROM domain_profiles WHERE domain = ?",
+            existing = self._db.fetchone(
+                "SELECT domain FROM domain_profiles WHERE domain = %s",
                 (dom,),
-            ).fetchone()
+            )
             if existing is None:
                 now_ms = spec.updated_at_ms or int(time.time() * 1000)
-                self._conn.execute(
+                self._db.execute(
                     "INSERT INTO domain_profiles (domain, profile_json, updated_at_ms) "
-                    "VALUES (?, ?, ?)",
+                    "VALUES (%s, %s, %s)",
                     (dom, spec.model_dump_json(), now_ms),
                 )
-        self._conn.commit()
 
     def _seed_verified_defaults(self) -> None:
-        existing = self._conn.execute(
-            "SELECT login FROM entity_credentials WHERE device_id = '*' AND service_domain = ?",
+        existing = self._db.fetchone(
+            "SELECT login FROM entity_credentials WHERE device_id = '*' AND service_domain = %s",
             ("automationexercise.com",),
-        ).fetchone()
+        )
         if existing is None:
             self.upsert_credentials(
                 device_id="*",
@@ -453,6 +456,7 @@ class EntityVaultDB:
                 login="phonefarm.verified.20261220@mailinator.com",
                 password="PfLive!Pass2026",
                 display_name="KArtem PhoneFarm (Shared Verified)",
+                extra_fields={"onboarding_status": "verified"},
             )
 
     def prepare_onboarding_credentials(
@@ -507,27 +511,27 @@ class EntityVaultDB:
                     if rec is not None and "@" in rec.login:
                         return rec.login.strip()
             for dom in priority_domains:
-                row = self._conn.execute(
+                row = self._db.fetchone(
                     """
                     SELECT login FROM entity_credentials
-                    WHERE service_domain = ? AND login LIKE '%@%'
+                    WHERE service_domain = %s AND login LIKE %s
                     ORDER BY CASE WHEN device_id != '*' THEN 0 ELSE 1 END, updated_at_ms DESC
                     LIMIT 1
                     """,
-                    (dom,),
-                ).fetchone()
+                    (dom, "%@%"),
+                )
                 if row is not None and str(row["login"]).strip():
                     return str(row["login"]).strip()
-            any_row = self._conn.execute(
+            any_row = self._db.fetchone(
                 """
                 SELECT login FROM entity_credentials
-                WHERE login LIKE '%@%'
-                ORDER BY CASE WHEN device_id = ? THEN 0 WHEN device_id != '*' THEN 1 ELSE 2 END,
+                WHERE login LIKE %s
+                ORDER BY CASE WHEN device_id = %s THEN 0 WHEN device_id != '*' THEN 1 ELSE 2 END,
                          updated_at_ms DESC
                 LIMIT 1
                 """,
-                (dev_key,),
-            ).fetchone()
+                ("%@%", dev_key),
+            )
             if any_row is not None and str(any_row["login"]).strip():
                 return str(any_row["login"]).strip()
         return "alexey.assist.2026@proton.me"
@@ -576,19 +580,19 @@ class EntityVaultDB:
                 notes=notes.strip() or (cur.notes if cur else ""),
                 updated_at_ms=now_ms,
             )
-            self._conn.execute(
+            self._db.execute(
                 """
                 INSERT INTO device_entities (
                     device_id, display_name, model, driver_kind,
                     assigned_proxy, notes, updated_at_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(device_id) DO UPDATE SET
-                    display_name = excluded.display_name,
-                    model = excluded.model,
-                    driver_kind = excluded.driver_kind,
-                    assigned_proxy = excluded.assigned_proxy,
-                    notes = excluded.notes,
-                    updated_at_ms = excluded.updated_at_ms
+                    display_name = EXCLUDED.display_name,
+                    model = EXCLUDED.model,
+                    driver_kind = EXCLUDED.driver_kind,
+                    assigned_proxy = EXCLUDED.assigned_proxy,
+                    notes = EXCLUDED.notes,
+                    updated_at_ms = EXCLUDED.updated_at_ms
                 """,
                 (
                     rec.device_id,
@@ -600,15 +604,14 @@ class EntityVaultDB:
                     rec.updated_at_ms,
                 ),
             )
-            self._conn.commit()
             return rec
 
     def get_device_entity(self, device_id: str) -> DeviceEntityRecord | None:
         with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM device_entities WHERE device_id = ?",
+            row = self._db.fetchone(
+                "SELECT * FROM device_entities WHERE device_id = %s",
                 (device_id.strip(),),
-            ).fetchone()
+            )
             if row is None:
                 return None
             return DeviceEntityRecord(
@@ -623,9 +626,9 @@ class EntityVaultDB:
 
     def list_device_entities(self) -> list[DeviceEntityRecord]:
         with self._lock:
-            rows = self._conn.execute(
+            rows = self._db.fetchall(
                 "SELECT * FROM device_entities ORDER BY device_id ASC"
-            ).fetchall()
+            )
             return [
                 DeviceEntityRecord(
                     device_id=str(r["device_id"]),
@@ -674,18 +677,18 @@ class EntityVaultDB:
                 extra_fields=merged_extra,
                 updated_at_ms=now_ms,
             )
-            self._conn.execute(
+            self._db.execute(
                 """
                 INSERT INTO entity_credentials (
                     device_id, service_domain, login, password, display_name,
                     extra_fields_json, updated_at_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(device_id, service_domain) DO UPDATE SET
-                    login = excluded.login,
-                    password = excluded.password,
-                    display_name = excluded.display_name,
-                    extra_fields_json = excluded.extra_fields_json,
-                    updated_at_ms = excluded.updated_at_ms
+                    login = EXCLUDED.login,
+                    password = EXCLUDED.password,
+                    display_name = EXCLUDED.display_name,
+                    extra_fields_json = EXCLUDED.extra_fields_json,
+                    updated_at_ms = EXCLUDED.updated_at_ms
                 """,
                 (
                     rec.device_id,
@@ -697,7 +700,6 @@ class EntityVaultDB:
                     rec.updated_at_ms,
                 ),
             )
-            self._conn.commit()
             return rec
 
     def get_credentials(
@@ -710,18 +712,16 @@ class EntityVaultDB:
         dev_key = device_id.strip()
         dom_key = normalize_service_domain(service_domain)
         with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM entity_credentials WHERE device_id = ? AND service_domain = ?",
+            row = self._db.fetchone(
+                "SELECT * FROM entity_credentials WHERE device_id = %s AND service_domain = %s",
                 (dev_key, dom_key),
-            ).fetchone()
+            )
             if row is None and include_wildcard_fallback and dev_key != "*":
-                row = self._conn.execute(
-                    (
-                        "SELECT * FROM entity_credentials "
-                        "WHERE device_id = '*' AND service_domain = ?"
-                    ),
+                row = self._db.fetchone(
+                    "SELECT * FROM entity_credentials "
+                    "WHERE device_id = '*' AND service_domain = %s",
                     (dom_key,),
-                ).fetchone()
+                )
             if row is None:
                 return None
             return self._row_to_credential(row)
@@ -729,35 +729,70 @@ class EntityVaultDB:
     def list_credentials(self, device_id: str | None = None) -> list[EntityCredentialPublicDto]:
         with self._lock:
             if device_id and device_id.strip():
-                rows = self._conn.execute(
-                    "SELECT * FROM entity_credentials WHERE device_id IN (?, '*') "
+                rows = self._db.fetchall(
+                    "SELECT * FROM entity_credentials WHERE device_id IN (%s, '*') "
                     "ORDER BY device_id DESC, service_domain ASC",
                     (device_id.strip(),),
-                ).fetchall()
+                )
             else:
-                rows = self._conn.execute(
+                rows = self._db.fetchall(
                     "SELECT * FROM entity_credentials ORDER BY device_id DESC, service_domain ASC"
-                ).fetchall()
+                )
             return [self._row_to_credential(r).to_public_dto() for r in rows]
+
+    def list_credential_records_internal(
+        self,
+        device_id: str | None = None,
+    ) -> list[EntityCredentialRecord]:
+        """Internal full records for migrations and safe metadata summaries (never raw REST)."""
+        with self._lock:
+            if device_id and device_id.strip():
+                rows = self._db.fetchall(
+                    "SELECT * FROM entity_credentials WHERE device_id IN (%s, '*') "
+                    "ORDER BY device_id DESC, service_domain ASC",
+                    (device_id.strip(),),
+                )
+            else:
+                rows = self._db.fetchall(
+                    "SELECT * FROM entity_credentials ORDER BY device_id DESC, service_domain ASC"
+                )
+            return [self._row_to_credential(r) for r in rows]
 
     def delete_credentials(self, device_id: str, service_domain: str) -> bool:
         dev_key = device_id.strip()
         dom_key = normalize_service_domain(service_domain)
         with self._lock:
-            cur = self._conn.execute(
-                "DELETE FROM entity_credentials WHERE device_id = ? AND service_domain = ?",
+            deleted_cnt = self._db.execute(
+                "DELETE FROM entity_credentials WHERE device_id = %s AND service_domain = %s",
                 (dev_key, dom_key),
             )
-            self._conn.commit()
-            return cur.rowcount > 0
+            return deleted_cnt > 0
+
+    def upsert_domain_profile(self, profile: DomainProfileSpec) -> DomainProfileSpec:
+        dom = normalize_service_domain(profile.domain)
+        now_ms = profile.updated_at_ms or int(time.time() * 1000)
+        normalized = profile.model_copy(update={"domain": dom, "updated_at_ms": now_ms})
+        with self._lock:
+            self._db.execute(
+                """
+                INSERT INTO domain_profiles (domain, profile_json, updated_at_ms)
+                VALUES (%s, %s, %s)
+                ON CONFLICT(domain) DO UPDATE SET
+                    profile_json = EXCLUDED.profile_json,
+                    updated_at_ms = EXCLUDED.updated_at_ms
+                """,
+                (dom, normalized.model_dump_json(), now_ms),
+            )
+            self._export_domain_profiles_json_locked()
+        return normalized
 
     def get_domain_profile(self, url_or_domain: str) -> DomainProfileSpec:
         dom = normalize_service_domain(url_or_domain)
         with self._lock:
-            row = self._conn.execute(
-                "SELECT profile_json FROM domain_profiles WHERE domain = ?",
+            row = self._db.fetchone(
+                "SELECT profile_json FROM domain_profiles WHERE domain = %s",
                 (dom,),
-            ).fetchone()
+            )
             if row is not None:
                 try:
                     return DomainProfileSpec.model_validate_json(str(row["profile_json"]))
@@ -767,9 +802,9 @@ class EntityVaultDB:
 
     def list_domain_profiles(self) -> list[DomainProfileSpec]:
         with self._lock:
-            rows = self._conn.execute(
+            rows = self._db.fetchall(
                 "SELECT profile_json FROM domain_profiles ORDER BY domain ASC"
-            ).fetchall()
+            )
             items: list[DomainProfileSpec] = []
             for r in rows:
                 try:
@@ -797,17 +832,16 @@ class EntityVaultDB:
                     "updated_at_ms": now_ms,
                 }
             )
-            self._conn.execute(
+            self._db.execute(
                 """
                 INSERT INTO domain_profiles (domain, profile_json, updated_at_ms)
-                VALUES (?, ?, ?)
+                VALUES (%s, %s, %s)
                 ON CONFLICT(domain) DO UPDATE SET
-                    profile_json = excluded.profile_json,
-                    updated_at_ms = excluded.updated_at_ms
+                    profile_json = EXCLUDED.profile_json,
+                    updated_at_ms = EXCLUDED.updated_at_ms
                 """,
                 (dom, updated.model_dump_json(), now_ms),
             )
-            self._conn.commit()
             self._export_domain_profiles_json_locked()
             return updated
 
@@ -827,17 +861,16 @@ class EntityVaultDB:
                     "updated_at_ms": now_ms,
                 }
             )
-            self._conn.execute(
+            self._db.execute(
                 """
                 INSERT INTO domain_profiles (domain, profile_json, updated_at_ms)
-                VALUES (?, ?, ?)
+                VALUES (%s, %s, %s)
                 ON CONFLICT(domain) DO UPDATE SET
-                    profile_json = excluded.profile_json,
-                    updated_at_ms = excluded.updated_at_ms
+                    profile_json = EXCLUDED.profile_json,
+                    updated_at_ms = EXCLUDED.updated_at_ms
                 """,
                 (dom, updated.model_dump_json(), now_ms),
             )
-            self._conn.commit()
             self._export_domain_profiles_json_locked()
             return updated
 
@@ -858,17 +891,16 @@ class EntityVaultDB:
                     "updated_at_ms": now_ms,
                 }
             )
-            self._conn.execute(
+            self._db.execute(
                 """
                 INSERT INTO domain_profiles (domain, profile_json, updated_at_ms)
-                VALUES (?, ?, ?)
+                VALUES (%s, %s, %s)
                 ON CONFLICT(domain) DO UPDATE SET
-                    profile_json = excluded.profile_json,
-                    updated_at_ms = excluded.updated_at_ms
+                    profile_json = EXCLUDED.profile_json,
+                    updated_at_ms = EXCLUDED.updated_at_ms
                 """,
                 (dom, updated.model_dump_json(), now_ms),
             )
-            self._conn.commit()
             self._export_domain_profiles_json_locked()
             return updated
 
@@ -890,7 +922,7 @@ class EntityVaultDB:
             pass
 
     @staticmethod
-    def _row_to_credential(row: sqlite3.Row) -> EntityCredentialRecord:
+    def _row_to_credential(row: Mapping[str, Any]) -> EntityCredentialRecord:
         try:
             extra_raw = json.loads(str(row["extra_fields_json"] or "{}"))
             extra = (

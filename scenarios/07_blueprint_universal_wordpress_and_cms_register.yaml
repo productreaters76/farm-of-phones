@@ -7,12 +7,12 @@ description: Ассистивная регистрация на сайтах Wor
 variables:
   wp_blog_reg__site_url: https://wordpress.org/support/register.php
   wp_blog_reg__username: alexey_assist_2026
-  wp_blog_reg__email: phonefarm.verified.20261220@mailinator.com
-  wp_blog_reg__password: Pf!9DhPfojxLHFNAAa
+  wp_blog_reg__email: alexey.assist.2026@gmail.com
+  wp_blog_reg__password: ''
   woo_portal_reg__site_url: https://automationexercise.com/login
   woo_portal_reg__username: alexey_assist_2026
-  woo_portal_reg__email: phonefarm.verified.20261220@mailinator.com
-  woo_portal_reg__password: Pf!9EK3fTu831kgNAa
+  woo_portal_reg__email: alexey.assist.2026@gmail.com
+  woo_portal_reg__password: ''
 human_profile:
   reading_pause_ms:
   - 260
@@ -330,6 +330,13 @@ steps:
   action: launch_app
   package: com.android.chrome
   screen_hint: '{{woo_portal_reg__site_url}}'
+  credential_binding:
+    service_domain: automationexercise.com
+    login_url: https://automationexercise.com/login
+    login_var: ''
+    password_var: woo_portal_reg__password
+    require_login: false
+    require_password: true
 - title: Развилка экрана CMS (automationexercise.com)
   block_id: woo_portal_reg
   block_title: 🌐 Регистрация CMS (automationexercise.com)

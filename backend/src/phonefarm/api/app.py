@@ -1,6 +1,6 @@
 """FastAPI application providing REST endpoints, `/ws/device` (PFDP/1.0), `/ws/dashboard`,
-EntityVaultDB endpoints, Office LAN Password Auth, LLM Telemetry, Self-Learning Experience API,
-and Runtime JSON Overrides.
+PostgreSQL EntityVaultDB endpoints, Office LAN Password Auth, LLM Telemetry, Self-Learning
+Experience API, and Runtime JSON Overrides.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ from phonefarm.api.auth import (
     DashboardLoginRequest,
     is_public_api_path,
 )
-from phonefarm.config import CoreSettings
+from phonefarm.config import CoreSettings, load_dotenv_into_environ
 from phonefarm.dal.adb_driver import AdbDeviceDriver
 from phonefarm.dal.base import DriverKind
 from phonefarm.dal.registry import DeviceRegistry
@@ -382,7 +382,16 @@ def create_app(
     lifespan: Any = None,
 ) -> FastAPI:
     repo_root = Path(__file__).resolve().parents[4]
+    in_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+    if settings is None and not in_pytest:
+        load_dotenv_into_environ(repo_root / ".env")
     active_settings = settings or CoreSettings.from_env()
+    effective_pg_dsn = (
+        active_settings.database_url.strip()
+        if (not in_pytest or settings is not None)
+        else ""
+    )
+
     dashboard_auth = DashboardAuthManager(
         password=active_settings.dashboard_password,
         node_label=active_settings.node_label,
@@ -398,12 +407,13 @@ def create_app(
         env_tel_path = os.environ.get("PHONEFARM_AI_TELEMETRY_PATH", "").strip()
         if env_tel_path:
             tel_path: Path | None = Path(env_tel_path)
-        elif os.environ.get("PYTEST_CURRENT_TEST"):
+        elif in_pytest or effective_pg_dsn:
             tel_path = None
         else:
             tel_path = repo_root / "data" / "llm_usage_telemetry.json"
         default_telemetry = LlmTelemetryStore(
             storage_path=tel_path,
+            dsn=effective_pg_dsn or None,
             daily_call_budget=active_settings.ai_daily_call_budget,
             daily_token_budget=active_settings.ai_daily_token_budget,
         )
@@ -414,16 +424,14 @@ def create_app(
 
     if experience_store is not None:
         active_experience_store = experience_store
+    elif effective_pg_dsn:
+        active_experience_store = LlmExperienceStore(dsn=effective_pg_dsn)
     else:
         env_exp_path = os.environ.get("PHONEFARM_AI_EXPERIENCE_DB_PATH", "").strip()
         if env_exp_path:
             active_experience_store = LlmExperienceStore(db_path=Path(env_exp_path))
-        elif os.environ.get("PYTEST_CURRENT_TEST"):
-            active_experience_store = LlmExperienceStore(db_path=None)
         else:
-            active_experience_store = LlmExperienceStore(
-                db_path=repo_root / "data" / "phonefarm_ai_experience.db"
-            )
+            active_experience_store = LlmExperienceStore(db_path=None)
 
     coach_supervisor = AiSupervisorAdvisor.from_settings(
         active_settings,
@@ -436,24 +444,23 @@ def create_app(
     active_apps_dir = apps_dir if apps_dir is not None else default_apps_dir
     active_apps_dir.mkdir(parents=True, exist_ok=True)
 
+    resolved_profiles_json = (blocks_dir or (repo_root / "blocks")) / "domain_profiles.json"
     if entity_vault is not None:
         active_entity_vault = entity_vault
+    elif effective_pg_dsn:
+        active_entity_vault = EntityVaultDB(
+            dsn=effective_pg_dsn,
+            domain_profiles_path=resolved_profiles_json,
+        )
     else:
         env_db_path = os.environ.get("PHONEFARM_ENTITY_DB_PATH", "").strip()
         if env_db_path:
             active_entity_vault = EntityVaultDB(
                 db_path=Path(env_db_path),
-                domain_profiles_path=(blocks_dir or (repo_root / "blocks"))
-                / "domain_profiles.json",
+                domain_profiles_path=resolved_profiles_json,
             )
-        elif os.environ.get("PYTEST_CURRENT_TEST"):
-            active_entity_vault = EntityVaultDB(db_path=None)
         else:
-            active_entity_vault = EntityVaultDB(
-                db_path=repo_root / "data" / "phonefarm_entities.db",
-                domain_profiles_path=(blocks_dir or (repo_root / "blocks"))
-                / "domain_profiles.json",
-            )
+            active_entity_vault = EntityVaultDB(db_path=None)
 
     json_block_catalog = JsonBlockCatalog.load_default(blocks_dir=blocks_dir)
     service_registry = ServiceRegistry.load_default(
@@ -469,9 +476,9 @@ def create_app(
 
     app = FastAPI(
         title="PhoneFarm Orchestrator Core",
-        version="0.8.0",
+        version="0.9.0",
         description=(
-            "Closed-Loop Adaptive Control Platform (PFDP/1.0, Make Studio, DSL v1.5, EntityVaultDB)"
+            "Closed-Loop Adaptive Control Platform (PFDP/1.0, PostgreSQL 17, Make Studio, DSL v1.5)"
         ),
         lifespan=lifespan,
     )
@@ -539,9 +546,10 @@ def create_app(
     async def get_health() -> dict[str, Any]:
         return {
             "status": "ok",
-            "version": "0.8.0",
+            "version": "0.9.0",
             "protocol": "PFDP/1.0",
             "node_label": active_settings.node_label,
+            "database_backend": active_entity_vault.backend_kind,
             "agent_auth_required": bool(active_settings.agent_token),
             "dashboard_auth_required": dashboard_auth.enabled,
             "connected_devices": len(active_registry.list_devices()),
@@ -1113,7 +1121,7 @@ def create_app(
     async def resolve_run(run_id: str, req: ResolveRunRequest) -> RunState:
         try:
             return await active_run_manager.resolve_run(
-                run_id,\
+                run_id,
                 decision=req.decision,
                 note=req.note,
             )

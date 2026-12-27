@@ -9,17 +9,17 @@ variables:
   b1_google_reg__first_name: Алексей
   b1_google_reg__last_name: Смирнов
   b1_google_reg__username: alexey.assist.2026
-  b1_google_reg__password: Pf!9C8bUx1eu78OBAa
+  b1_google_reg__password: ''
   b2_yandex_reg__register_url: https://passport.yandex.ru/registration
   b2_yandex_reg__first_name: Алексей
   b2_yandex_reg__last_name: Смирнов
   b2_yandex_reg__username: alexey.assist.2026
-  b2_yandex_reg__password: Pf!9s3zD8vAK8vJEAa
+  b2_yandex_reg__password: ''
   b3_proton_reg__register_url: https://account.proton.me/mail/signup
   b3_proton_reg__first_name: Алексей
   b3_proton_reg__last_name: Смирнов
   b3_proton_reg__username: alexey.assist.2026
-  b3_proton_reg__password: Pf!9nLifoIr5nGjAAa
+  b3_proton_reg__password: ''
 human_profile:
   reading_pause_ms:
   - 260
@@ -106,6 +106,13 @@ steps:
   action: launch_app
   package: com.android.chrome
   screen_hint: '{{b1_google_reg__register_url}}'
+  credential_binding:
+    service_domain: google.com
+    login_url: https://accounts.google.com/signup?hl=ru
+    login_var: ''
+    password_var: b1_google_reg__password
+    require_login: false
+    require_password: true
 - title: Развилка старта регистрации (google.com)
   block_id: b1_google_reg
   block_title: 🆕 Ассистивная регистрация (google.com)
@@ -426,7 +433,7 @@ steps:
   branch_only: true
   next_step_id: b1_google_reg__branch_after_human
   message: Сервис google.com запросил подтверждение человеком (SMS-код, Email-код
-    или защитный виджет). Логин и пароль уже сохранены в БД сущностей EntityVaultDB.
+    или защитный виджет). Логин и пароль уже сохранены в PostgreSQL EntityVaultDB.
     Выполните подтверждение один раз в окне смартфона и нажмите «▶ Продолжить».
 - title: Развилка после подтверждения человеком (google.com)
   block_id: b1_google_reg
@@ -483,6 +490,13 @@ steps:
   action: launch_app
   package: com.android.chrome
   screen_hint: '{{b2_yandex_reg__register_url}}'
+  credential_binding:
+    service_domain: ya.ru
+    login_url: https://passport.yandex.ru/registration
+    login_var: ''
+    password_var: b2_yandex_reg__password
+    require_login: false
+    require_password: true
 - title: Развилка старта регистрации (ya.ru)
   block_id: b2_yandex_reg
   block_title: 🆕 Ассистивная регистрация (ya.ru)
@@ -787,8 +801,8 @@ steps:
   branch_only: true
   next_step_id: b2_yandex_reg__branch_after_human
   message: Сервис ya.ru запросил подтверждение человеком (SMS-код, Email-код или защитный
-    виджет). Логин и пароль уже сохранены в БД сущностей EntityVaultDB. Выполните
-    подтверждение один раз в окне смартфона и нажмите «▶ Продолжить».
+    виджет). Логин и пароль уже сохранены в PostgreSQL EntityVaultDB. Выполните подтверждение
+    один раз в окне смартфона и нажмите «▶ Продолжить».
 - title: Развилка после подтверждения человеком (ya.ru)
   block_id: b2_yandex_reg
   block_title: 🆕 Ассистивная регистрация (ya.ru)
@@ -844,6 +858,13 @@ steps:
   action: launch_app
   package: com.android.chrome
   screen_hint: '{{b3_proton_reg__register_url}}'
+  credential_binding:
+    service_domain: proton.me
+    login_url: https://account.proton.me/mail/signup
+    login_var: ''
+    password_var: b3_proton_reg__password
+    require_login: false
+    require_password: true
 - title: Развилка старта регистрации (proton.me)
   block_id: b3_proton_reg
   block_title: 🆕 Ассистивная регистрация (proton.me)
@@ -1053,7 +1074,7 @@ steps:
   branch_only: true
   next_step_id: b3_proton_reg__branch_after_human
   message: Сервис proton.me запросил подтверждение человеком (SMS-код, Email-код или
-    защитный виджет). Логин и пароль уже сохранены в БД сущностей EntityVaultDB. Выполните
+    защитный виджет). Логин и пароль уже сохранены в PostgreSQL EntityVaultDB. Выполните
     подтверждение один раз в окне смартфона и нажмите «▶ Продолжить».
 - title: Развилка после подтверждения человеком (proton.me)
   block_id: b3_proton_reg

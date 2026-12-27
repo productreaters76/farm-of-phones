@@ -2,7 +2,7 @@
 # Однокомандное развертывание автономного сервера PhoneFarm 24/7 на сетевой ПК-стенд (Ubuntu 24/26 LTS / Arch Linux).
 # Поддерживает как системный режим (с sudo -> /opt/phonefarm + /etc/systemd/system/phonefarm-stand.service),
 # так и автономный пользовательский режим без sudo (~/phonefarm + ~/.config/systemd/user/phonefarm-stand.service + cron watchdog),
-# когда пользователь уже состоит в plugdev и активны системные udev-правила 70-uaccess.rules.
+# включая автоматический подъем контейнера PostgreSQL 17 (phonefarm-postgres на 127.0.0.1:5439) и миграцию данных.
 set -euo pipefail
 
 export PATH="${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH}"
@@ -227,7 +227,7 @@ except Exception:
 PY"
 fi
 
-echo "[5/6] Перенос доверенного ключа ~/.android/adbkey и сборка окружения Python + службы 24/7..."
+echo "[5/6] Перенос доверенного ключа ~/.android/adbkey, запуск PostgreSQL 17 и сборка окружения Python + службы 24/7..."
 if [[ -f "${HOME}/.android/adbkey" && -f "${HOME}/.android/adbkey.pub" ]]; then
   ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "mkdir -p '${REMOTE_HOME}/.android' && chmod 0700 '${REMOTE_HOME}/.android'"
   rsync -az -e "${RSYNC_RSH}" "${HOME}/.android/adbkey" "${HOME}/.android/adbkey.pub" "${TARGET_SSH}:${REMOTE_HOME}/.android/"
@@ -248,6 +248,10 @@ AI_PROTOCOL="${PHONEFARM_AI_PROTOCOL:-responses}"
 AI_EFFORT="${PHONEFARM_AI_EFFORT:-low}"
 AGENT_TOKEN="${PHONEFARM_AGENT_TOKEN:-}"
 DASHBOARD_PASSWORD="${CLI_DASHBOARD_PASSWORD:-${PHONEFARM_DASHBOARD_PASSWORD:-}}"
+PG_PORT="${PHONEFARM_PG_PORT:-5439}"
+PG_DB="${PHONEFARM_PG_DB:-phonefarm}"
+PG_USER="${PHONEFARM_PG_USER:-phonefarm}"
+PG_PASSWORD="${PHONEFARM_PG_PASSWORD:-}"
 
 if [[ -f "${REPO_ROOT}/.env" ]]; then
   while IFS='=' read -r k v; do
@@ -260,6 +264,7 @@ if [[ -f "${REPO_ROOT}/.env" ]]; then
       PHONEFARM_AI_EFFORT)   [[ -z "${PHONEFARM_AI_EFFORT:-}" && -n "${v}" ]] && AI_EFFORT="${v}" ;;
       PHONEFARM_AGENT_TOKEN) [[ -z "${AGENT_TOKEN}" && -n "${v}" ]] && AGENT_TOKEN="${v}" ;;
       PHONEFARM_DASHBOARD_PASSWORD) [[ -z "${DASHBOARD_PASSWORD}" && -n "${v}" ]] && DASHBOARD_PASSWORD="${v}" ;;
+      PHONEFARM_PG_PASSWORD) [[ -z "${PG_PASSWORD}" && -n "${v}" ]] && PG_PASSWORD="${v}" ;;
     esac
   done < "${REPO_ROOT}/.env"
 fi
@@ -273,6 +278,19 @@ fi
 if [[ -z "${DASHBOARD_PASSWORD}" && -n "${EXISTING_REMOTE_ENV}" ]]; then
   DASHBOARD_PASSWORD="$(read_kv_from_text "PHONEFARM_DASHBOARD_PASSWORD" "${EXISTING_REMOTE_ENV}")"
 fi
+if [[ -z "${PG_PASSWORD}" && -n "${EXISTING_REMOTE_ENV}" ]]; then
+  PG_PASSWORD="$(read_kv_from_text "PHONEFARM_PG_PASSWORD" "${EXISTING_REMOTE_ENV}")"
+fi
+if [[ -z "${PG_PASSWORD}" ]]; then
+  PG_PASSWORD="PfPg_$(python3 -c 'import secrets; print(secrets.token_urlsafe(16))')"
+fi
+
+REMOTE_HAS_DOCKER="$(ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1 && echo 1 || echo 0")"
+if [[ "${REMOTE_HAS_DOCKER}" == "1" ]]; then
+  DATABASE_URL="postgresql://${PG_USER}:${PG_PASSWORD}@127.0.0.1:${PG_PORT}/${PG_DB}"
+else
+  DATABASE_URL=""
+fi
 
 cat > "${STAGE_DIR}/stand.env" <<EOF
 PHONEFARM_BIND_HOST=0.0.0.0
@@ -280,8 +298,12 @@ PHONEFARM_PORT=8765
 PHONEFARM_NODE_LABEL=${STAND_HOSTNAME}
 PHONEFARM_AGENT_TOKEN=${AGENT_TOKEN}
 PHONEFARM_DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD}
+PHONEFARM_PG_PORT=${PG_PORT}
+PHONEFARM_PG_DB=${PG_DB}
+PHONEFARM_PG_USER=${PG_USER}
+PHONEFARM_PG_PASSWORD=${PG_PASSWORD}
+PHONEFARM_DATABASE_URL=${DATABASE_URL}
 PHONEFARM_INCIDENTS_LOG_PATH=${REMOTE_DIR}/logs/runtime_incidents.jsonl
-PHONEFARM_ENTITY_DB_PATH=${REMOTE_DIR}/data/phonefarm_entities.db
 PHONEFARM_AI_BASE_URL=${AI_BASE_URL}
 PHONEFARM_AI_API_KEY=${AI_API_KEY}
 PHONEFARM_AI_MODEL=${AI_MODEL}
@@ -297,6 +319,10 @@ chmod 0600 "${STAGE_DIR}/stand.env"
 rsync -az -e "${RSYNC_RSH}" "${STAGE_DIR}/stand.env" "${TARGET_SSH}:${REMOTE_DIR}/.env"
 ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "chmod 0600 '${REMOTE_DIR}/.env' && mkdir -p '${REMOTE_DIR}/logs' '${REMOTE_DIR}/data' && PATH='${REMOTE_HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin' uv sync --project '${REMOTE_DIR}/backend' --no-dev"
 
+if [[ "${REMOTE_HAS_DOCKER}" == "1" ]]; then
+  ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "cd '${REMOTE_DIR}' && docker compose -p phonefarm-db -f docker-compose.postgres.yml --env-file '${REMOTE_DIR}/.env' up -d --wait && PATH='${REMOTE_HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin' uv run --project '${REMOTE_DIR}/backend' python '${REMOTE_DIR}/scripts/migrate_to_postgres.py' --remove-sqlite"
+fi
+
 if [[ "${HAS_SUDO}" -eq 1 ]]; then
   sed \
     -e "s|__PHONEFARM_USER__|${REMOTE_USER}|g" \
@@ -309,7 +335,7 @@ if [[ "${HAS_SUDO}" -eq 1 ]]; then
 else
   cat > "${STAGE_DIR}/phonefarm-stand.user.service" <<EOF
 [Unit]
-Description=PhoneFarm Autonomous 24/7 Physical Phone Stand Server (User Service, PFDP/1.0 + USB Hotplug + eth9 Relay)
+Description=PhoneFarm Autonomous 24/7 Physical Phone Stand Server (User Service, PFDP/1.0 + PostgreSQL + USB Hotplug + eth9 Relay)
 After=network-online.target
 
 [Service]
@@ -335,10 +361,13 @@ export HOME="${REMOTE_HOME}"
 export PATH="${REMOTE_DIR}/tools/platform-tools:${REMOTE_HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin"
 export XDG_RUNTIME_DIR="/run/user/${REMOTE_UID}"
 
-# Пинг шлюза Wi-Fi каждые 2 минуты для удержания ARP в офисной сети
 gw="\$(ip -4 route show default 2>/dev/null | awk 'NR==1{print \$3}')"
 if [[ -n "\${gw}" ]]; then
   ping -c 2 -W 2 "\${gw}" >/dev/null 2>&1 || true
+fi
+
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  cd "${REMOTE_DIR}" && docker compose -p phonefarm-db -f docker-compose.postgres.yml --env-file "${REMOTE_DIR}/.env" up -d >/dev/null 2>&1 || true
 fi
 
 if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=2)" >/dev/null 2>&1; then

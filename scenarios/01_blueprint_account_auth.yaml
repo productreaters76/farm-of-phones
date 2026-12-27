@@ -7,7 +7,7 @@ description: 'Умный вход на automationexercise.com: автомати�
   вход.'
 variables:
   email: phonefarm.verified.20261220@mailinator.com
-  password: PfLive!Pass2026
+  password: ''
   login_url: https://automationexercise.com/login
   logout_url: https://automationexercise.com/logout
 human_profile:
@@ -32,7 +32,7 @@ blocks:
   ai_enabled: true
   params:
     email: phonefarm.verified.20261220@mailinator.com
-    password: PfLive!Pass2026
+    password: ''
     login_url: https://automationexercise.com/login
   goal: ''
   branches: {}
@@ -52,6 +52,13 @@ steps:
   action: launch_app
   package: com.android.chrome
   screen_hint: '{{login_url}}'
+  credential_binding:
+    service_domain: automationexercise.com
+    login_url: https://automationexercise.com/login
+    login_var: email
+    password_var: password
+    require_login: true
+    require_password: true
 - title: Дождаться загрузки сайта
   block_id: b1_site_login
   block_title: 🛒 AutomationExercise (Веб-магазин) • Вход в аккаунт
@@ -79,11 +86,10 @@ steps:
   id: b1_site_login__accept_cookies
   action: human_tap
   optional: true
-  timeout_ms: 2200
+  timeout_ms: 1100
   selector:
     any_of:
     - text: Consent
-    - content_desc: Consent
     - text_contains: Accept
 - title: '🤖 AI-Развилка: Проверка активной сессии'
   block_id: b1_site_login

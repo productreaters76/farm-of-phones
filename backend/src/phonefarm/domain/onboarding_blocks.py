@@ -1,8 +1,10 @@
 """Unified Assistive Onboarding & Registration Block Compiler (`adaptive_web_register`).
 
 Compiles a single modular Graph FSM onboarding pipeline shared across `google.com`, `ya.ru`,
-`proton.me`, and arbitrary web services (Track 09 + Track 10), supporting:
+`proton.me`, and arbitrary web services (Track 09 .. Track 12), supporting:
 - Instant active-session skip (`session_policy == "skip_if_active"`).
+- Pre-persistence of generated passwords in PostgreSQL `EntityVaultDB` with runtime
+  `credential_binding` (no plaintext passwords baked into YAML blueprints).
 - Identity (`first_name`, `last_name`), `username`, and dual `password` entry with
   `verify_text_applied=True` Gboard post-checks.
 - Strict Human-in-the-Loop (`pause_for_operator`) handoff on any SMS / OTP / CAPTCHA gate.
@@ -18,6 +20,7 @@ from typing import Any
 from phonefarm.domain.entity_vault import (
     DomainProfileSpec,
     EntityVaultDB,
+    OnboardingPersona,
     _generic_domain_profile,
     generate_strong_onboarding_password,
     load_builtin_domain_profiles,
@@ -132,14 +135,34 @@ def build_adaptive_web_register_steps(
         else raw_username
     )
     raw_pwd = (params.get("password") or "").strip()
-    if not raw_pwd or raw_pwd.lower() in ("введитепарольвдашборде", "changeme", "<password>"):
-        raw_pwd = generate_strong_onboarding_password()
+    has_explicit_pwd = bool(raw_pwd) and raw_pwd.lower() not in (
+        "введитепарольвдашборде",
+        "changeme",
+        "<password>",
+    )
+
+    if entity_vault is not None and domain != "generic":
+        existing_cred = entity_vault.get_credentials("*", domain, include_wildcard_fallback=False)
+        if has_explicit_pwd or existing_cred is None or not existing_cred.password.strip():
+            entity_vault.prepare_onboarding_credentials(
+                device_id="*",
+                service_domain=domain,
+                persona=OnboardingPersona(
+                    first_name=first_name_val,
+                    last_name=last_name_val,
+                    username_seed=username_for_input,
+                ),
+                password=raw_pwd if has_explicit_pwd else "",
+            )
+        yaml_pwd_val = raw_pwd if has_explicit_pwd else ""
+    else:
+        yaml_pwd_val = raw_pwd if has_explicit_pwd else generate_strong_onboarding_password()
 
     url_var = allocate_var(variables, p, "register_url", raw_url, force_namespace=True)
     fname_var = allocate_var(variables, p, "first_name", first_name_val, force_namespace=True)
     lname_var = allocate_var(variables, p, "last_name", last_name_val, force_namespace=True)
     uname_var = allocate_var(variables, p, "username", username_for_input, force_namespace=True)
-    pwd_var = allocate_var(variables, p, "password", raw_pwd, force_namespace=True)
+    pwd_var = allocate_var(variables, p, "password", yaml_pwd_val, force_namespace=True)
 
     url_ref = f"{{{{{url_var}}}}}"
     fname_ref = f"{{{{{fname_var}}}}}"
@@ -265,14 +288,25 @@ def build_adaptive_web_register_steps(
             }
         )
 
+    open_step: dict[str, Any] = {
+        **_meta(f"Открыть регистрацию {domain}"),
+        "id": f"{p}__open_register",
+        "action": "launch_app",
+        "package": "com.android.chrome",
+        "screen_hint": url_ref,
+    }
+    if not yaml_pwd_val and domain != "generic":
+        open_step["credential_binding"] = {
+            "service_domain": domain,
+            "login_url": raw_url,
+            "login_var": "",
+            "password_var": pwd_var,
+            "require_login": False,
+            "require_password": True,
+        }
+
     steps: list[dict[str, Any]] = [
-        {
-            **_meta(f"Открыть регистрацию {domain}"),
-            "id": f"{p}__open_register",
-            "action": "launch_app",
-            "package": "com.android.chrome",
-            "screen_hint": url_ref,
-        },
+        open_step,
         {
             **_meta(f"Развилка старта регистрации ({domain})"),
             "id": f"{p}__branch_entry",
@@ -491,7 +525,7 @@ def build_adaptive_web_register_steps(
                 "next_step_id": f"{p}__branch_after_human",
                 "message": (
                     f"Сервис {domain} запросил подтверждение человеком (SMS-код, Email-код или "
-                    "защитный виджет). Логин и пароль уже сохранены в БД сущностей EntityVaultDB. "
+                    "защитный виджет). Логин и пароль уже сохранены в PostgreSQL EntityVaultDB. "
                     "Выполните подтверждение один раз в окне смартфона и нажмите «▶ Продолжить»."
                 ),
             },

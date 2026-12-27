@@ -1,15 +1,5 @@
-"""Persistent LLM Token & Call Telemetry Store + Zero-Token Gateway Quota Probe (`Track 07.D`).
-
-Provides:
-1. Normalized token extraction (`input_tokens`, `output_tokens`, `total_tokens`,
-   `cached_tokens`, `reasoning_tokens`) for both OpenAI `/v1/responses` and `/v1/chat/completions`.
-2. HTTP rate-limit header extraction (`x-ratelimit-*`, `retry-after`).
-3. Persistent `LlmTelemetryStore` (`./data/llm_usage_telemetry.json`) tracking cumulative and
-   daily (`today`) calls, tokens, `HTTP 429/402` quota exhaustions, per-model & per-operation
-   breakdowns (`ai_branch`, `ai_healing`, `ai_verification`, `ai_coach`, `ai_generator`),
-   recent call history, and configurable daily soft budgets.
-4. Zero-token `probe_gateway_quota` (`GET /models` + `GET /codex/usage` / `GET /usage`) verifying
-   API key health, available models, and whether the connector exposes remote quota balance.
+"""Persistent LLM Token & Call Telemetry Store on PostgreSQL 17 + Zero-Token Gateway Quota Probe
+(`Track 07.D` + `Track 12`).
 """
 
 from __future__ import annotations
@@ -26,6 +16,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from phonefarm.config import CoreSettings
+from phonefarm.db.sql_adapter import DatabaseBackendKind, PostgresSqlAdapter
 
 AiOperationKind = Literal[
     "ai_branch",
@@ -33,6 +24,7 @@ AiOperationKind = Literal[
     "ai_verification",
     "ai_coach",
     "ai_generator",
+    "ai_chat",
     "other",
 ]
 
@@ -270,6 +262,8 @@ class LlmTelemetryStore:
         self,
         *,
         storage_path: Path | None = None,
+        dsn: str | None = None,
+        schema: str = "public",
         daily_call_budget: int = 0,
         daily_token_budget: int = 0,
     ) -> None:
@@ -277,6 +271,19 @@ class LlmTelemetryStore:
         self._storage_path = storage_path
         self._daily_call_budget = max(0, daily_call_budget)
         self._daily_token_budget = max(0, daily_token_budget)
+        self._pg: PostgresSqlAdapter | None = None
+        cleaned_dsn = (dsn or "").strip()
+        if cleaned_dsn:
+            self._pg = PostgresSqlAdapter(cleaned_dsn, schema=schema)
+            self._pg.execute(
+                """
+                CREATE TABLE IF NOT EXISTS llm_telemetry_state (
+                    state_key TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL,
+                    updated_at_ms BIGINT NOT NULL
+                )
+                """
+            )
 
         self._total_calls = 0
         self._success_calls = 0
@@ -305,8 +312,23 @@ class LlmTelemetryStore:
         self._rate_limits: GatewayRateLimitHeaders | None = None
         self._last_quota_probe: GatewayQuotaProbeResult | None = None
 
-        if self._storage_path is not None and self._storage_path.is_file():
+        if self._pg is not None:
+            self._load_from_pg()
+        elif self._storage_path is not None and self._storage_path.is_file():
             self._load_from_disk()
+
+    @property
+    def backend_kind(self) -> DatabaseBackendKind | Literal["json_file", "memory"]:
+        if self._pg is not None:
+            return "postgresql"
+        if self._storage_path is not None:
+            return "json_file"
+        return "memory"
+
+    def close(self) -> None:
+        with self._lock:
+            if self._pg is not None:
+                self._pg.close()
 
     def _rollover_today_unlocked(self) -> None:
         now_day = _utc_today_str()
@@ -318,16 +340,7 @@ class LlmTelemetryStore:
             self._today_total_tokens = 0
             self._today_quota_exhausted_calls = 0
 
-    def _load_from_disk(self) -> None:
-        if self._storage_path is None or not self._storage_path.is_file():
-            return
-        try:
-            raw = json.loads(self._storage_path.read_text(encoding="utf-8"))
-        except Exception:
-            return
-        if not isinstance(raw, dict):
-            return
-
+    def _apply_payload_dict_unlocked(self, raw: dict[str, Any]) -> None:
         self._total_calls = _safe_nonneg_int(raw.get("total_calls"))
         self._success_calls = _safe_nonneg_int(raw.get("success_calls"))
         self._failed_calls = _safe_nonneg_int(raw.get("failed_calls"))
@@ -381,54 +394,133 @@ class LlmTelemetryStore:
         if isinstance(raw_probe, dict):
             self._last_quota_probe = GatewayQuotaProbeResult.model_validate(raw_probe)
 
-    def _persist_unlocked(self) -> None:
-        if self._storage_path is None:
+    def _load_from_pg(self) -> None:
+        if self._pg is None:
+            return
+        row = self._pg.fetchone(
+            "SELECT payload_json FROM llm_telemetry_state WHERE state_key = %s",
+            ("global",),
+        )
+        if row is None:
             return
         try:
-            self._storage_path.parent.mkdir(parents=True, exist_ok=True)
-            payload = {
-                "total_calls": self._total_calls,
-                "success_calls": self._success_calls,
-                "failed_calls": self._failed_calls,
-                "quota_exhausted_calls": self._quota_exhausted_calls,
-                "input_tokens": self._input_tokens,
-                "output_tokens": self._output_tokens,
-                "total_tokens": self._total_tokens,
-                "cached_tokens": self._cached_tokens,
-                "reasoning_tokens": self._reasoning_tokens,
-                "latency_sum_ms": self._latency_sum_ms,
-                "latency_samples": self._latency_samples,
-                "today_date_utc": self._today_date_utc,
-                "today_calls": self._today_calls,
-                "today_input_tokens": self._today_input_tokens,
-                "today_output_tokens": self._today_output_tokens,
-                "today_total_tokens": self._today_total_tokens,
-                "today_quota_exhausted_calls": self._today_quota_exhausted_calls,
-                "by_operation": {k: v.model_dump() for k, v in self._by_operation.items()},
-                "by_model": {k: v.model_dump() for k, v in self._by_model.items()},
-                "recent_calls": [r.model_dump() for r in self._recent_calls],
-                "rate_limits": (
-                    self._rate_limits.model_dump() if self._rate_limits is not None else None
-                ),
-                "last_quota_probe": (
-                    self._last_quota_probe.model_dump()
-                    if self._last_quota_probe is not None
-                    else None
-                ),
-            }
-            tmp_file = self._storage_path.with_suffix(".tmp")
-            tmp_file.write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-            tmp_file.replace(self._storage_path)
+            raw = json.loads(str(row["payload_json"]))
         except Exception:
-            pass
+            return
+        if isinstance(raw, dict):
+            self._apply_payload_dict_unlocked(raw)
+
+    def _load_from_disk(self) -> None:
+        if self._storage_path is None or not self._storage_path.is_file():
+            return
+        try:
+            raw = json.loads(self._storage_path.read_text(encoding="utf-8"))
+        except Exception:
+            return
+        if isinstance(raw, dict):
+            self._apply_payload_dict_unlocked(raw)
+
+    def _serialize_payload_unlocked(self) -> dict[str, Any]:
+        return {
+            "total_calls": self._total_calls,
+            "success_calls": self._success_calls,
+            "failed_calls": self._failed_calls,
+            "quota_exhausted_calls": self._quota_exhausted_calls,
+            "input_tokens": self._input_tokens,
+            "output_tokens": self._output_tokens,
+            "total_tokens": self._total_tokens,
+            "cached_tokens": self._cached_tokens,
+            "reasoning_tokens": self._reasoning_tokens,
+            "latency_sum_ms": self._latency_sum_ms,
+            "latency_samples": self._latency_samples,
+            "today_date_utc": self._today_date_utc,
+            "today_calls": self._today_calls,
+            "today_input_tokens": self._today_input_tokens,
+            "today_output_tokens": self._today_output_tokens,
+            "today_total_tokens": self._today_total_tokens,
+            "today_quota_exhausted_calls": self._today_quota_exhausted_calls,
+            "by_operation": {k: v.model_dump() for k, v in self._by_operation.items()},
+            "by_model": {k: v.model_dump() for k, v in self._by_model.items()},
+            "recent_calls": [r.model_dump() for r in self._recent_calls],
+            "rate_limits": (
+                self._rate_limits.model_dump() if self._rate_limits is not None else None
+            ),
+            "last_quota_probe": (
+                self._last_quota_probe.model_dump()
+                if self._last_quota_probe is not None
+                else None
+            ),
+        }
+
+    def import_legacy_payload(self, raw: dict[str, Any]) -> None:
+        """Import legacy JSON telemetry payload into PostgreSQL if current state is empty."""
+        with self._lock:
+            if self._total_calls == 0:
+                self._apply_payload_dict_unlocked(raw)
+                self._persist_unlocked()
+
+    def _persist_unlocked(self) -> None:
+        payload = self._serialize_payload_unlocked()
+        if self._pg is not None:
+            try:
+                now_ms = int(time.time() * 1000)
+                self._pg.execute(
+                    """
+                    INSERT INTO llm_telemetry_state (state_key, payload_json, updated_at_ms)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT(state_key) DO UPDATE SET
+                        payload_json = EXCLUDED.payload_json,
+                        updated_at_ms = EXCLUDED.updated_at_ms
+                    """,
+                    ("global", json.dumps(payload, ensure_ascii=False), now_ms),
+                )
+            except Exception:
+                pass
+        if self._storage_path is not None:
+            try:
+                self._storage_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp_file = self._storage_path.with_suffix(".tmp")
+                tmp_file.write_text(
+                    json.dumps(payload, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                tmp_file.replace(self._storage_path)
+            except Exception:
+                pass
 
     @property
     def total_calls(self) -> int:
         with self._lock:
             return self._total_calls
+
+    def record_call(
+        self,
+        *,
+        operation: AiOperationKind = "other",
+        model: str = "grok-4.7",
+        status: str = "ok",
+        latency_ms: int = 0,
+        usage: AiTokenUsage | None = None,
+        rate_limits: GatewayRateLimitHeaders | None = None,
+        error_detail: str = "",
+    ) -> None:
+        """Unified helper routing to `record_success` or `record_failure`."""
+        if status == "ok":
+            self.record_success(
+                latency_ms=latency_ms,
+                operation=operation,
+                model=model,
+                usage=usage,
+                rate_limits=rate_limits,
+            )
+        else:
+            self.record_failure(
+                kind=status,
+                detail=error_detail,
+                operation=operation,
+                model=model,
+                rate_limits=rate_limits,
+            )
 
     def record_success(
         self,
@@ -697,7 +789,6 @@ async def probe_gateway_quota(
                 except ValueError:
                     pass
 
-            # Try remote quota endpoints (`/codex/usage`, `/usage`) exposed by supported connectors
             remote_quota: dict[str, Any] | None = None
             for path_suffix in ("/codex/usage", "/usage"):
                 q_resp = await client.get(f"{base_url}{path_suffix}", headers=headers)

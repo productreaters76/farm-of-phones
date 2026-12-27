@@ -1,6 +1,7 @@
 """One-command launcher for PhoneFarm Core + Virtual Android 15 Simulator + Web Dashboard.
 
-Supports both local developer laptop (`127.0.0.1`) and headless Wi-Fi / LAN stands (`0.0.0.0`).
+Supports both local developer laptop (`127.0.0.1`) and headless Wi-Fi / LAN stands (`0.0.0.0`),
+automatically connecting to PostgreSQL (`PHONEFARM_DATABASE_URL` in `.env`).
 """
 
 from __future__ import annotations
@@ -13,13 +14,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-
 from phonefarm.api.app import create_app
-from phonefarm.config import CoreSettings
+from phonefarm.config import CoreSettings, load_dotenv_into_environ
 from phonefarm.simulator.agent import SimulatorWsAgent
 
 
 def main() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    load_dotenv_into_environ(repo_root / ".env")
     env_settings = CoreSettings.from_env()
     parser = argparse.ArgumentParser(description="Run PhoneFarm Dashboard + Virtual Simulator")
     parser.add_argument("--host", default=env_settings.bind_host)
@@ -34,7 +36,6 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = env_settings.model_copy(update={"bind_host": args.host, "port": args.port})
-    repo_root = Path(__file__).resolve().parents[1]
     scenarios_dir = repo_root / "scenarios"
     static_dir = repo_root / "frontend" / "dist"
 
@@ -73,7 +74,7 @@ def main() -> None:
     )
     print(
         f"\n[PhoneFarm] Узел «{settings.node_label}» — Веб-дашборд доступен: "
-        f"http://{args.host}:{args.port}\n"
+        f"http://{args.host}:{args.port} (DB: {app.state.entity_vault.backend_kind})\n"
     )
     uvicorn.run(app, host=args.host, port=args.port)
 

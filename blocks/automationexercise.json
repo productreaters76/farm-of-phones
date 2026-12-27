@@ -6,27 +6,27 @@
   "icon": "🛒",
   "category": "web",
   "package": "com.android.chrome",
-  "description": "Модульный JSON-блок интернет-магазина automationexercise.com (вход, выход, регистрация, проверка сессии) с проверкой редактируемости полей Gboard.",
+  "description": "Модульный JSON-блок интернет-магазина automationexercise.com (вход, выход, регистрация, проверка сессии) с подгрузкой доступов из PostgreSQL EntityVaultDB.",
   "default_fault_policy": "stop_on_error",
   "actions": [
     {
       "id": "login",
       "intent": "login",
       "name": "Вход в аккаунт",
-      "description": "Авторизация на automationexercise.com с развилкой активной сессии, физическим вводом по Gboard и проверкой входа.",
+      "description": "Авторизация на automationexercise.com с развилкой активной сессии, подгрузкой пароля из PostgreSQL EntityVaultDB и физическим вводом по Gboard.",
       "supports_ai_branch": true,
       "supports_session_policy": true,
       "default_session_policy": "relogin",
       "parameters": [
         {
           "key": "email",
-          "label_ru": "Email аккаунта",
+          "label_ru": "Email аккаунта (пусто = из PostgreSQL БД)",
           "default_value": "phonefarm.verified.20261220@mailinator.com"
         },
         {
           "key": "password",
-          "label_ru": "Пароль",
-          "default_value": "PfLive!Pass2026",
+          "label_ru": "Пароль (пусто = из PostgreSQL EntityVaultDB)",
+          "default_value": "",
           "secret": true
         },
         {
@@ -67,7 +67,7 @@
       "parameters": [
         {"key": "account_name", "label_ru": "Отображаемое имя", "default_value": "KArtem Scratch"},
         {"key": "email", "label_ru": "Email регистрации", "default_value": "phonefarm.scratch.20261223@mailinator.com"},
-        {"key": "password", "label_ru": "Пароль", "default_value": "PfLive!Pass2026", "secret": true},
+        {"key": "password", "label_ru": "Пароль (пусто = автогенерация в PostgreSQL БД)", "default_value": "", "secret": true},
         {"key": "first_name", "label_ru": "Имя", "default_value": "KArtem"},
         {"key": "last_name", "label_ru": "Фамилия", "default_value": "PhoneFarm"},
         {"key": "address", "label_ru": "Адрес", "default_value": "100 Pixel Street"},

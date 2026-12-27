@@ -1,0 +1,30 @@
+name: phonefarm-db
+
+services:
+  phonefarm-postgres:
+    image: postgres:17-alpine
+    container_name: phonefarm-postgres
+    restart: unless-stopped
+    labels:
+      com.phonefarm.persistent_db: "true"
+    ports:
+      - "127.0.0.1:${PHONEFARM_PG_PORT:-5439}:5432"
+    environment:
+      POSTGRES_DB: ${PHONEFARM_PG_DB:-phonefarm}
+      POSTGRES_USER: ${PHONEFARM_PG_USER:-phonefarm}
+      POSTGRES_PASSWORD: ${PHONEFARM_PG_PASSWORD:-changeme}
+    volumes:
+      - phonefarm_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "${PHONEFARM_PG_USER:-phonefarm}" -d "${PHONEFARM_PG_DB:-phonefarm}"
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  phonefarm_pgdata:
+    name: phonefarm_pgdata
+    labels:
+      com.phonefarm.persistent_db: "true"
