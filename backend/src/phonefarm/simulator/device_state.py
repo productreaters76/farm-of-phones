@@ -510,6 +510,20 @@ class VirtualAndroidStateMachine:
         elif self.focused_field == "passwd":
             self.password += ch
 
+    def delete_last_char(self) -> None:
+        if self.focused_field == "firstName":
+            self.first_name = self.first_name[:-1]
+        elif self.focused_field == "lastName":
+            self.last_name = self.last_name[:-1]
+        elif self.focused_field == "day":
+            self.birth_day = self.birth_day[:-1]
+        elif self.focused_field == "year":
+            self.birth_year = self.birth_year[:-1]
+        elif self.focused_field == "username":
+            self.username = self.username[:-1]
+        elif self.focused_field == "passwd":
+            self.password = self.password[:-1]
+
     def apply_type_sequence(self, sequence: TypeSequenceCommandPayload) -> None:
         for item in sequence.keystrokes:
             self.append_char(item.char)

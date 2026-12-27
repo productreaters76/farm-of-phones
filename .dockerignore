@@ -1,10 +1,14 @@
 .git
 .venv
+backend/.venv
+**/.venv
 **/__pycache__
 **/*.pyc
 **/.pytest_cache
 **/.mypy_cache
 **/.ruff_cache
+device_agent_android/bin
+device_agent_android/phonefarm-agent*
 frontend/node_modules
 frontend/src
 frontend/tests

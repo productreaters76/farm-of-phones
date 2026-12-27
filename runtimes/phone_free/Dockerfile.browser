@@ -1,0 +1,30 @@
+FROM phonefarm-runtime:local AS browser_deps
+
+LABEL com.phonefarm.managed="true"
+LABEL com.phonefarm.track="phone_free"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgtk-3-0t64 \
+    libnss3 \
+    libasound2t64 \
+    libgbm1 \
+    libx11-xcb1 \
+    fonts-liberation \
+    ca-certificates
+
+FROM browser_deps
+
+LABEL com.phonefarm.managed="true"
+LABEL com.phonefarm.track="phone_free"
+
+ENV PHONEFARM_CHROMIUM_BIN=/usr/bin/chromium
+
+RUN apt-get install -y --no-install-recommends \
+    chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/pyproject.toml /app/backend/pyproject.toml
+COPY backend/src /app/backend/src
+RUN pip install --no-deps --no-cache-dir /app/backend
+
+CMD ["python", "-m", "phonefarm.simulator.agent"]

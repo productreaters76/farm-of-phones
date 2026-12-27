@@ -12,13 +12,30 @@ services:
       PHONEFARM_PORT: "8000"
       PHONEFARM_NODE_LABEL: "${PHONEFARM_NODE_LABEL:-phone-free-node}"
       PHONEFARM_AGENT_TOKEN: "${PHONEFARM_AGENT_TOKEN:-}"
+      PHONEFARM_AI_BASE_URL: "${PHONEFARM_AI_BASE_URL:-https://apiai.cods.live/v1}"
+      PHONEFARM_AI_API_KEY: "${PHONEFARM_AI_API_KEY:-}"
+      PHONEFARM_AI_MODEL: "${PHONEFARM_AI_MODEL:-grok-4.7}"
+      PHONEFARM_AI_PROTOCOL: "${PHONEFARM_AI_PROTOCOL:-responses}"
+      PHONEFARM_AI_EFFORT: "${PHONEFARM_AI_EFFORT:-}"
+      PHONEFARM_AI_TIMEOUT_SEC: "${PHONEFARM_AI_TIMEOUT_SEC:-35.0}"
+      PHONEFARM_MODULE_GRAPH_FSM: "${PHONEFARM_MODULE_GRAPH_FSM:-true}"
+      PHONEFARM_MODULE_AI_BRANCHING: "${PHONEFARM_MODULE_AI_BRANCHING:-true}"
+      PHONEFARM_MODULE_AI_HEALING: "${PHONEFARM_MODULE_AI_HEALING:-true}"
+      PHONEFARM_MODULE_AI_VISION: "${PHONEFARM_MODULE_AI_VISION:-false}"
+      PHONEFARM_AI_AUTO_FALLBACK_SEQUENTIAL: "${PHONEFARM_AI_AUTO_FALLBACK_SEQUENTIAL:-true}"
+    volumes:
+      - ./scenarios:/app/scenarios:ro
     ports:
       - "${PHONEFARM_PORT:-8765}:8000"
     networks:
       - phonefarm_virt_net
 
   phonefarm-virtual-android:
-    image: phonefarm-runtime:local
+    build:
+      context: .
+      dockerfile: runtimes/phone_free/Dockerfile.browser
+    image: phonefarm-virtual-browser:local
+    shm_size: "512m"
     labels:
       com.phonefarm.managed: "true"
       com.phonefarm.track: "phone_free"
@@ -27,7 +44,7 @@ services:
     environment:
       PHONEFARM_SERVER_WS_URL: "ws://phonefarm-core:8000/ws/device"
       PHONEFARM_DEVICE_ID: "${PHONEFARM_VIRTUAL_DEVICE_ID:-virtual-pixel10-01}"
-      PHONEFARM_DEVICE_MODEL: "${PHONEFARM_VIRTUAL_DEVICE_MODEL:-Google Pixel 10 (Phone-Free Android 16)}"
+      PHONEFARM_DEVICE_MODEL: "${PHONEFARM_VIRTUAL_DEVICE_MODEL:-Google Pixel 10 (Phone-Free Android 16 + Mobile Chrome)}"
       PHONEFARM_AGENT_TOKEN: "${PHONEFARM_AGENT_TOKEN:-}"
       PHONEFARM_DELAY_SCALE: "${PHONEFARM_DELAY_SCALE:-0.35}"
     command: ["python", "-m", "phonefarm.simulator.agent"]
