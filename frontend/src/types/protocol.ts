@@ -303,6 +303,85 @@ export interface ApkFileItem {
   size_bytes: number;
 }
 
+export interface GatewayRateLimitHeaders {
+  limit_requests: number | null;
+  remaining_requests: number | null;
+  limit_tokens: number | null;
+  remaining_tokens: number | null;
+  reset_hint: string;
+}
+
+export interface LlmBucketStats {
+  calls: number;
+  success_calls: number;
+  failed_calls: number;
+  quota_exhausted_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cached_tokens: number;
+  reasoning_tokens: number;
+  last_latency_ms: number | null;
+}
+
+export interface GatewayQuotaProbeResult {
+  checked_at_ms: number;
+  reachable: boolean;
+  key_valid: boolean;
+  quota_exhausted: boolean;
+  supports_remote_quota: boolean;
+  available_models: string[];
+  remote_quota: Record<string, unknown> | null;
+  rate_limits: GatewayRateLimitHeaders | null;
+  latency_ms: number;
+  message_ru: string;
+}
+
+export interface LlmCallRecord {
+  timestamp_ms: number;
+  operation: string;
+  model: string;
+  status: string;
+  latency_ms: number | null;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cached_tokens: number;
+  reasoning_tokens: number;
+  error_detail: string;
+}
+
+export interface LlmUsageSummary {
+  total_calls: number;
+  success_calls: number;
+  failed_calls: number;
+  quota_exhausted_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cached_tokens: number;
+  reasoning_tokens: number;
+  today_date_utc: string;
+  today_calls: number;
+  today_input_tokens: number;
+  today_output_tokens: number;
+  today_total_tokens: number;
+  today_quota_exhausted_calls: number;
+  daily_call_budget: number;
+  daily_token_budget: number;
+  daily_call_utilization_pct: number | null;
+  daily_token_utilization_pct: number | null;
+  avg_latency_ms: number | null;
+  by_operation: Record<string, LlmBucketStats>;
+  by_model: Record<string, LlmBucketStats>;
+  rate_limits: GatewayRateLimitHeaders | null;
+  last_quota_probe: GatewayQuotaProbeResult | null;
+}
+
+export interface LlmUsageTelemetrySnapshot extends LlmUsageSummary {
+  recent_calls: LlmCallRecord[];
+}
+
 export interface ExecutionModulesSnapshot {
   ai_configured: boolean;
   ai_base_url: string;
@@ -324,6 +403,7 @@ export interface ExecutionModulesSnapshot {
   total_ai_calls: number;
   last_latency_ms: number | null;
   effective_mode_label_ru: string;
+  llm_usage?: LlmUsageSummary;
 }
 
 export interface UpdateModulesPayload {

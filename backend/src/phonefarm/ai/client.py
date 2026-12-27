@@ -1,4 +1,4 @@
-"""OpenAI Responses & Chat Completions AI Gateway client with PFVF Vision & quota guard."""
+"""OpenAI Responses & Chat Completions client with PFVF Vision, token usage & quota guard."""
 
 from __future__ import annotations
 
@@ -10,6 +10,12 @@ from typing import Any, Protocol
 import httpx
 
 from phonefarm.ai.modules import AiFailureKind
+from phonefarm.ai.telemetry import (
+    AiTokenUsage,
+    GatewayRateLimitHeaders,
+    extract_gateway_usage,
+    extract_rate_limit_headers,
+)
 from phonefarm.config import AiProtocolName, CoreSettings
 
 PFVF_HEADER_LEN = 17
@@ -189,7 +195,7 @@ def _classify_http_error(status_code: int, body_text: str) -> AiGatewayError:
 
 
 class HttpAiGatewayClient:
-    """Async HTTP client supporting `/v1/responses` and `/v1/chat/completions` (+ Vision)."""
+    """Async HTTP client for `/v1/responses` and `/v1/chat/completions` (+ Vision & Usage)."""
 
     def __init__(
         self,
@@ -211,6 +217,8 @@ class HttpAiGatewayClient:
         self._async_transport: httpx.AsyncBaseTransport | None = (
             transport if isinstance(transport, httpx.AsyncBaseTransport) else None
         )
+        self.last_call_usage: AiTokenUsage | None = None
+        self.last_rate_limits: GatewayRateLimitHeaders | None = None
 
     @classmethod
     def from_settings(cls, settings: CoreSettings) -> HttpAiGatewayClient:
@@ -230,6 +238,8 @@ class HttpAiGatewayClient:
         user_prompt: str,
         pfvf_frame: bytes | None = None,
     ) -> dict[str, Any]:
+        self.last_call_usage = None
+        self.last_rate_limits = None
         raster = extract_pfvf_raster_image(pfvf_frame)
         use_chat_completions = self._protocol == "chat_completions"
 
@@ -306,6 +316,8 @@ class HttpAiGatewayClient:
                 f"Сетевая ошибка подключения к AI-шлюзу: {exc}",
             ) from exc
 
+        self.last_rate_limits = extract_rate_limit_headers(resp.headers)
+
         if resp.status_code >= 400:
             raise _classify_http_error(resp.status_code, resp.text)
 
@@ -320,5 +332,6 @@ class HttpAiGatewayClient:
         if not isinstance(raw_json, dict):
             raise AiGatewayError("invalid_response", "Некорректный формат конверта AI-шлюза")
 
+        self.last_call_usage = extract_gateway_usage(raw_json)
         raw_output_text = _extract_gateway_text(raw_json)
         return extract_json_object(raw_output_text)

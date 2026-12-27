@@ -3,6 +3,8 @@ artifacts/00_ACCESS_AND_CREDENTIALS.md
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/*.json
+data/*.tmp
 .env
 .env.*
 !.env.example

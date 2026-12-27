@@ -10,7 +10,9 @@ import type {
   DeviceSnapshot,
   EntityCredentialPublicDto,
   ExecutionModulesSnapshot,
+  GatewayQuotaProbeResult,
   IncidentDecisionAction,
+  LlmUsageTelemetrySnapshot,
   ProvideRunCredentialsPayload,
   RunState,
   ScenarioCoachAdvice,
@@ -193,6 +195,18 @@ export const apiClient = {
     ),
 
   getAiStatus: () => requestJson<ExecutionModulesSnapshot>("/api/ai/status"),
+
+  getAiUsage: () => requestJson<LlmUsageTelemetrySnapshot>("/api/ai/usage"),
+
+  probeAiQuota: () =>
+    requestJson<GatewayQuotaProbeResult>("/api/ai/usage/probe", {
+      method: "POST",
+    }),
+
+  resetAiUsage: () =>
+    requestJson<LlmUsageTelemetrySnapshot>("/api/ai/usage/reset", {
+      method: "POST",
+    }),
 
   updateAiModules: (payload: UpdateModulesPayload) =>
     requestJson<ExecutionModulesSnapshot>("/api/ai/modules", {

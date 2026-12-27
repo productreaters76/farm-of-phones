@@ -22,6 +22,16 @@ def _parse_bool_env(name: str, default: bool) -> bool:
     return default
 
 
+def _parse_nonneg_int_env(name: str, default: int = 0) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return default
+
+
 class CoreSettings(BaseModel):
     """Portable runtime configuration loaded from environment variables or `.env`."""
 
@@ -42,6 +52,8 @@ class CoreSettings(BaseModel):
     ai_effort: str = ""
     ai_timeout_sec: float = Field(default=35.0, gt=0.5, le=120.0)
     ai_allow_keyless: bool = False
+    ai_daily_call_budget: int = Field(default=0, ge=0)
+    ai_daily_token_budget: int = Field(default=0, ge=0)
 
     # Pluggable runtime feature modules (can be toggled via .env or hot-switched in Dashboard)
     module_graph_fsm: bool = True
@@ -88,6 +100,8 @@ class CoreSettings(BaseModel):
             ai_effort=os.environ.get("PHONEFARM_AI_EFFORT", "").strip(),
             ai_timeout_sec=timeout_val,
             ai_allow_keyless=_parse_bool_env("PHONEFARM_AI_ALLOW_KEYLESS", False),
+            ai_daily_call_budget=_parse_nonneg_int_env("PHONEFARM_AI_DAILY_CALL_BUDGET", 0),
+            ai_daily_token_budget=_parse_nonneg_int_env("PHONEFARM_AI_DAILY_TOKEN_BUDGET", 0),
             module_graph_fsm=_parse_bool_env("PHONEFARM_MODULE_GRAPH_FSM", True),
             module_ai_branching=_parse_bool_env("PHONEFARM_MODULE_AI_BRANCHING", True),
             module_ai_healing=_parse_bool_env("PHONEFARM_MODULE_AI_HEALING", True),

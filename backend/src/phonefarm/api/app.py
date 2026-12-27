@@ -1,5 +1,5 @@
 """FastAPI application providing REST endpoints, `/ws/device` (PFDP/1.0), `/ws/dashboard`,
-EntityVaultDB endpoints, Office LAN Password Auth, and Closed-Loop Runtime JSON Override Persist/Rollback.
+EntityVaultDB endpoints, Office LAN Password Auth, LLM Telemetry, and Runtime JSON Overrides.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 import yaml
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -36,6 +37,12 @@ from phonefarm.ai.scenario_generator import (
     AiGenerateScenarioRequest,
     AiScenarioGenerator,
     ScenarioPresetSpec,
+)
+from phonefarm.ai.telemetry import (
+    GatewayQuotaProbeResult,
+    LlmTelemetryStore,
+    LlmUsageTelemetrySnapshot,
+    probe_gateway_quota,
 )
 from phonefarm.api.auth import (
     DASHBOARD_SESSION_COOKIE,
@@ -366,6 +373,7 @@ def create_app(
     module_controller: RuntimeModuleController | None = None,
     ai_generator_client: AiStructuredClient | None = None,
     entity_vault: EntityVaultDB | None = None,
+    quota_probe_transport: httpx.AsyncBaseTransport | None = None,
     lifespan: Any = None,
 ) -> FastAPI:
     repo_root = Path(__file__).resolve().parents[4]
@@ -379,9 +387,25 @@ def create_app(
     active_incident_store = incident_store or IncidentStore(
         jsonl_path=Path(env_incidents_path) if env_incidents_path else None
     )
-    active_module_controller = module_controller or RuntimeModuleController.from_settings(
-        active_settings
-    )
+    if module_controller is not None:
+        active_module_controller = module_controller
+    else:
+        env_tel_path = os.environ.get("PHONEFARM_AI_TELEMETRY_PATH", "").strip()
+        if env_tel_path:
+            tel_path: Path | None = Path(env_tel_path)
+        elif os.environ.get("PYTEST_CURRENT_TEST"):
+            tel_path = None
+        else:
+            tel_path = repo_root / "data" / "llm_usage_telemetry.json"
+        default_telemetry = LlmTelemetryStore(
+            storage_path=tel_path,
+            daily_call_budget=active_settings.ai_daily_call_budget,
+            daily_token_budget=active_settings.ai_daily_token_budget,
+        )
+        active_module_controller = RuntimeModuleController.from_settings(
+            active_settings,
+            telemetry_store=default_telemetry,
+        )
     coach_supervisor = AiSupervisorAdvisor.from_settings(
         active_settings,
         active_module_controller,
@@ -739,6 +763,36 @@ def create_app(
     @app.get("/api/ai/status")
     async def get_ai_modules_status() -> ExecutionModulesSnapshot:
         return active_module_controller.snapshot()
+
+    @app.get("/api/ai/usage")
+    async def get_ai_usage_telemetry() -> LlmUsageTelemetrySnapshot:
+        return active_module_controller.telemetry.snapshot()
+
+    @app.post("/api/ai/usage/probe")
+    async def probe_ai_gateway_quota() -> GatewayQuotaProbeResult:
+        probe_res = await probe_gateway_quota(
+            active_settings,
+            transport=quota_probe_transport,
+        )
+        active_module_controller.record_quota_probe(probe_res)
+        registry.publish_event(
+            {
+                "event": "ai.modules.updated",
+                "modules": active_module_controller.snapshot().model_dump(),
+            }
+        )
+        return probe_res
+
+    @app.post("/api/ai/usage/reset")
+    async def reset_ai_usage_telemetry() -> LlmUsageTelemetrySnapshot:
+        snap = active_module_controller.reset_usage_stats()
+        registry.publish_event(
+            {
+                "event": "ai.modules.updated",
+                "modules": active_module_controller.snapshot().model_dump(),
+            }
+        )
+        return snap
 
     @app.post("/api/ai/modules")
     async def update_ai_modules(req: UpdateModulesRequest) -> ExecutionModulesSnapshot:

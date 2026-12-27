@@ -182,6 +182,22 @@ class AiSupervisorAdvisor:
         self._client = client
         self._modules = module_controller
 
+    def _record_client_success(self, latency_ms: int, operation: Any) -> None:
+        self._modules.record_ai_success(
+            latency_ms,
+            operation=operation,
+            usage=getattr(self._client, "last_call_usage", None),
+            rate_limits=getattr(self._client, "last_rate_limits", None),
+        )
+
+    def _record_client_failure(self, kind: Any, detail: str, operation: Any) -> None:
+        self._modules.record_ai_failure(
+            kind,
+            detail,
+            operation=operation,
+            rate_limits=getattr(self._client, "last_rate_limits", None),
+        )
+
     @classmethod
     def from_settings(
         cls,
@@ -276,7 +292,7 @@ class AiSupervisorAdvisor:
                 pfvf_frame=frame_for_ai,
             )
         except AiGatewayError as exc:
-            self._modules.record_ai_failure(exc.error_kind, str(exc))
+            self._record_client_failure(exc.error_kind, str(exc), "ai_coach")
             summary, tips = build_heuristic_coach_tips(scenario, last_run_summary)
             return ScenarioCoachAdvice(
                 used_ai=False,
@@ -285,7 +301,7 @@ class AiSupervisorAdvisor:
                 tips=tips,
             )
         except Exception as exc:
-            self._modules.record_ai_failure("unavailable", str(exc))
+            self._record_client_failure("unavailable", str(exc), "ai_coach")
             summary, tips = build_heuristic_coach_tips(scenario, last_run_summary)
             return ScenarioCoachAdvice(
                 used_ai=False,
@@ -295,7 +311,7 @@ class AiSupervisorAdvisor:
             )
 
         latency_ms = int((time.monotonic() - t0) * 1000)
-        self._modules.record_ai_success(latency_ms)
+        self._record_client_success(latency_ms, "ai_coach")
 
         raw_tips = raw.get("tips")
         cleaned_tips = (
@@ -382,7 +398,15 @@ class AiSupervisorAdvisor:
                 user_prompt=json.dumps(payload, ensure_ascii=False),
                 pfvf_frame=frame_for_ai,
             )
-        except Exception:
+        except AiGatewayError as exc:
+            self._record_client_failure(exc.error_kind, str(exc), "ai_verification")
+            return BlockSemanticCheckOutcome(
+                used_ai=False,
+                verified=True,
+                summary_ru="Детерминированная проверка блока пройдена (резерв без AI).",
+            )
+        except Exception as exc:
+            self._record_client_failure("unavailable", str(exc), "ai_verification")
             return BlockSemanticCheckOutcome(
                 used_ai=False,
                 verified=True,
@@ -390,7 +414,7 @@ class AiSupervisorAdvisor:
             )
 
         latency_ms = int((time.monotonic() - t0) * 1000)
-        self._modules.record_ai_success(latency_ms)
+        self._record_client_success(latency_ms, "ai_verification")
         verified_val = bool(raw.get("verified", True))
         summary = str(raw.get("summary_ru") or "").strip() or (
             "AI подтвердил выполнение цели блока."
@@ -454,13 +478,13 @@ class AiSupervisorAdvisor:
                 pfvf_frame=frame_for_ai,
             )
         except AiGatewayError as exc:
-            self._modules.record_ai_failure(exc.error_kind, str(exc))
+            self._record_client_failure(exc.error_kind, str(exc), "ai_branch")
             return AiBranchOutcome(
                 used_ai=False,
                 reason=f"Авто-фолбэк без AI ({exc})",
             )
         except Exception as exc:
-            self._modules.record_ai_failure("unavailable", str(exc))
+            self._record_client_failure("unavailable", str(exc), "ai_branch")
             return AiBranchOutcome(
                 used_ai=False,
                 reason=f"Авто-фолбэк без AI ({exc})",
@@ -469,9 +493,10 @@ class AiSupervisorAdvisor:
         latency_ms = int((time.monotonic() - t0) * 1000)
         chosen_key = str(raw.get("branch", "")).strip()
         if chosen_key not in branches:
-            self._modules.record_ai_failure(
+            self._record_client_failure(
                 "invalid_response",
                 f"Недопустимая ветка «{chosen_key}» (разрешены: {allowed_keys})",
+                "ai_branch",
             )
             return AiBranchOutcome(
                 used_ai=False,
@@ -479,7 +504,7 @@ class AiSupervisorAdvisor:
                 latency_ms=latency_ms,
             )
 
-        self._modules.record_ai_success(latency_ms)
+        self._record_client_success(latency_ms, "ai_branch")
         reason = str(raw.get("reason", "")).strip() or f"Выбрана ветка «{chosen_key}»"
         return AiBranchOutcome(
             used_ai=True,
@@ -584,13 +609,13 @@ class AiSupervisorAdvisor:
                 pfvf_frame=frame_for_ai,
             )
         except AiGatewayError as exc:
-            self._modules.record_ai_failure(exc.error_kind, str(exc))
+            self._record_client_failure(exc.error_kind, str(exc), "ai_healing")
             return IncidentAdvice(
                 action="escalate_human",
                 reason=f"AI-супервизор недоступен ({exc}) — решение передано оператору.",
             )
         except Exception as exc:
-            self._modules.record_ai_failure("unavailable", str(exc))
+            self._record_client_failure("unavailable", str(exc), "ai_healing")
             return IncidentAdvice(
                 action="escalate_human",
                 reason=f"Сбой AI-супервизора ({exc}) — решение передано оператору.",
@@ -610,7 +635,7 @@ class AiSupervisorAdvisor:
                     ),
                     latency_ms=latency_ms,
                 )
-            self._modules.record_ai_success(latency_ms)
+            self._record_client_success(latency_ms, "ai_healing")
             return IncidentAdvice(
                 action="patch_step_and_retry",
                 patched_selector=cleaned_sel,
@@ -627,7 +652,7 @@ class AiSupervisorAdvisor:
                     reason="AI не указал селектор для закрытия окна — передано оператору.",
                     latency_ms=latency_ms,
                 )
-            self._modules.record_ai_success(latency_ms)
+            self._record_client_success(latency_ms, "ai_healing")
             return IncidentAdvice(
                 action="tap_element_and_retry",
                 target_text=t_text,
@@ -639,7 +664,7 @@ class AiSupervisorAdvisor:
         if action_raw == "swipe_and_retry":
             raw_dir = str(raw.get("swipe_direction") or "up").strip().lower()
             swipe_dir: SwipeDirectionName = raw_dir if raw_dir in _ALLOWED_SWIPE_DIRS else "up"
-            self._modules.record_ai_success(latency_ms)
+            self._record_client_success(latency_ms, "ai_healing")
             return IncidentAdvice(
                 action="swipe_and_retry",
                 swipe_direction=swipe_dir,
@@ -655,7 +680,7 @@ class AiSupervisorAdvisor:
                     reason=f"AI предложил недопустимый переход «{goto_id}» — передано оператору.",
                     latency_ms=latency_ms,
                 )
-            self._modules.record_ai_success(latency_ms)
+            self._record_client_success(latency_ms, "ai_healing")
             return IncidentAdvice(
                 action="jump_to_step",
                 goto_step_id=goto_id,
@@ -670,14 +695,16 @@ class AiSupervisorAdvisor:
             "fail_run",
             "escalate_human",
         ):
-            self._modules.record_ai_success(latency_ms)
+            self._record_client_success(latency_ms, "ai_healing")
             return IncidentAdvice(
                 action=cast(IncidentAdviceAction, action_raw),
                 reason=reason,
                 latency_ms=latency_ms,
             )
 
-        self._modules.record_ai_failure("invalid_response", f"Неизвестное действие «{action_raw}»")
+        self._record_client_failure(
+            "invalid_response", f"Неизвестное действие «{action_raw}»", "ai_healing"
+        )
         return IncidentAdvice(
             action="escalate_human",
             reason=f"AI вернул неизвестное действие «{action_raw}» — передано оператору.",

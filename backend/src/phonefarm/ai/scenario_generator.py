@@ -652,7 +652,12 @@ class AiScenarioGenerator:
             )
             latency_ms = int((time.monotonic() - t0) * 1000)
         except AiGatewayError as exc:
-            self._modules.record_ai_failure(exc.error_kind, str(exc))
+            self._modules.record_ai_failure(
+                exc.error_kind,
+                str(exc),
+                operation="ai_generator",
+                rate_limits=getattr(self._client, "last_rate_limits", None),
+            )
             name, summary, fb_blocks = self._fallback_blocks_from_prompt(clean_prompt, preset)
             compiled = compile_block_pipeline(
                 BlockCompileRequest(
@@ -693,7 +698,12 @@ class AiScenarioGenerator:
                 compiled=compiled,
             )
 
-        self._modules.record_ai_success(latency_ms)
+        self._modules.record_ai_success(
+            latency_ms,
+            operation="ai_generator",
+            usage=getattr(self._client, "last_call_usage", None),
+            rate_limits=getattr(self._client, "last_rate_limits", None),
+        )
         scen_name = str(raw_resp.get("name", "")).strip() or "AI Сценарий (Make Studio)"
         scen_desc = str(raw_resp.get("description", "")).strip() or clean_prompt
         summary_ru = (
