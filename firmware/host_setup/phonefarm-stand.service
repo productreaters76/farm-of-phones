@@ -1,0 +1,21 @@
+[Unit]
+Description=PhoneFarm Autonomous 24/7 Physical Phone Stand Server (PFDP/1.0 + USB Hotplug + eth9 Relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__PHONEFARM_USER__
+SupplementaryGroups=plugdev
+WorkingDirectory=__PHONEFARM_DIR__
+Environment="HOME=__PHONEFARM_HOME__"
+Environment="PATH=__PHONEFARM_DIR__/tools/platform-tools:/usr/local/bin:/usr/bin:/bin:__PHONEFARM_HOME__/.local/bin"
+Environment="PYTHONUNBUFFERED=1"
+EnvironmentFile=-__PHONEFARM_DIR__/.env
+ExecStart=/usr/bin/env uv run --project __PHONEFARM_DIR__/backend python __PHONEFARM_DIR__/scripts/run_physical.py --host 0.0.0.0 --port 8765
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

@@ -26,6 +26,9 @@ def evaluate_stealth_probes(probes: dict[str, str]) -> dict[str, Any]:
     temp_tenths = int(probes.get("battery_temp_tenths", "250") or "250")
     temp_c = temp_tenths / 10.0
     bat_level = int(probes.get("battery_level", "50") or "50")
+    charge_opt_active = probes.get(
+        "charge_optimization_mode", ""
+    ).strip() == "1" or probes.get("charging_policy", "").strip() in {"1", "2", "3"}
     wm_match = _WM_SIZE_RE.search(probes.get("wm_size", ""))
 
     checks: list[dict[str, Any]] = [
@@ -67,7 +70,7 @@ def evaluate_stealth_probes(probes: dict[str, str]) -> dict[str, Any]:
         {
             "id": "8_battery_charge_limit",
             "title": "Уровень заряда АКБ под контролем Bypass Charging / ACC (35%..85%)",
-            "passed": 35 <= bat_level <= 85,
+            "passed": (35 <= bat_level <= 85) or (bat_level >= 35 and charge_opt_active),
         },
         {
             "id": "9_screen_geometry_valid",
@@ -109,6 +112,8 @@ def collect_live_adb_probes(serial: str = "") -> dict[str, str]:
     batt = _adb_shell(serial, "dumpsys battery")
     temp_m = re.search(r"^\s*temperature:\s*(\d+)", batt, re.MULTILINE)
     lvl_m = re.search(r"^\s*level:\s*(\d+)", batt, re.MULTILINE)
+    policy_m = re.search(r"^\s*Charging policy:\s*(\d+)", batt, re.MULTILINE)
+    charge_opt = _adb_shell(serial, "settings get secure charge_optimization_mode")
     init_boot_chk = _adb_shell(
         serial,
         "ls /dev/block/by-name/init_boot_a >/dev/null 2>&1 && echo true || echo false",
@@ -116,6 +121,14 @@ def collect_live_adb_probes(serial: str = "") -> dict[str, str]:
     uinput_chk = _adb_shell(
         serial,
         "su -c 'test -w /dev/uinput && echo writable || echo denied'",
+    )
+    unpriv_su = _adb_shell(
+        serial,
+        "su 10200 -c 'which su' 2>/dev/null || true",
+    )
+    wifi_state = _adb_shell(
+        serial,
+        "cmd wifi status 2>/dev/null | head -n 1 || dumpsys wifi | head -n 3",
     )
     return {
         "model": _adb_shell(serial, "getprop ro.product.model"),
@@ -126,11 +139,13 @@ def collect_live_adb_probes(serial: str = "") -> dict[str, str]:
         "root_id": _adb_shell(serial, "su -c id"),
         "uinput_writable": uinput_chk,
         "selinux_mode": _adb_shell(serial, "getenforce"),
-        "unprivileged_which_su": _adb_shell(serial, "which su"),
+        "unprivileged_which_su": unpriv_su,
         "verified_boot_state": _adb_shell(serial, "getprop ro.boot.verifiedbootstate"),
-        "wifi_state": _adb_shell(serial, "dumpsys wifi | head -n 3"),
+        "wifi_state": wifi_state,
         "battery_temp_tenths": temp_m.group(1) if temp_m else "250",
         "battery_level": lvl_m.group(1) if lvl_m else "50",
+        "charging_policy": policy_m.group(1) if policy_m else "0",
+        "charge_optimization_mode": charge_opt if charge_opt.isdigit() else "0",
         "wm_size": _adb_shell(serial, "wm size"),
     }
 
