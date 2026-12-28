@@ -1,6 +1,6 @@
 """FastAPI application providing REST endpoints, `/ws/device` (PFDP/1.0), `/ws/dashboard`,
-PostgreSQL EntityVaultDB endpoints, Office LAN Password Auth, LLM Telemetry, Self-Learning
-Experience API, and Runtime JSON Overrides.
+PostgreSQL EntityVaultDB & ActionPresetVault endpoints, Office LAN Password Auth, LLM Telemetry,
+Self-Learning Experience API, and Runtime JSON Overrides.
 """
 
 from __future__ import annotations
@@ -63,11 +63,13 @@ from phonefarm.api.auth import (
     DashboardLoginRequest,
     is_public_api_path,
 )
+from phonefarm.api.v3_routes import build_v3_presets_router
 from phonefarm.config import CoreSettings, load_dotenv_into_environ
 from phonefarm.dal.adb_driver import AdbDeviceDriver
 from phonefarm.dal.base import DriverKind
 from phonefarm.dal.registry import DeviceRegistry
 from phonefarm.dal.ws_driver import PfdpWebSocketDriver
+from phonefarm.domain.action_presets import ActionPresetVault, extract_presets_from_scenario
 from phonefarm.domain.entity_vault import (
     DeviceEntityRecord,
     DomainProfileSpec,
@@ -129,6 +131,7 @@ class ScenarioDetail(ScenarioSummary):
     raw_text: str
     steps: list[dict[str, Any]]
     blocks: list[dict[str, Any]] | None = None
+    presets: list[dict[str, Any]] = Field(default_factory=list)
     graph: ScenarioGraphDto
 
 
@@ -357,6 +360,9 @@ class ScenarioCatalog:
 
     @staticmethod
     def _to_detail(scen: ScenarioDefinition, raw: str) -> ScenarioDetail:
+        extracted_presets = [
+            p.model_dump(mode="json") for p in extract_presets_from_scenario(scen)
+        ]
         return ScenarioDetail(
             id=scen.id,
             name=scen.name,
@@ -367,6 +373,7 @@ class ScenarioCatalog:
             raw_text=raw,
             steps=[step.model_dump(exclude_none=True) for step in scen.steps],
             blocks=scen.blocks,
+            presets=extracted_presets,
             graph=extract_scenario_graph(scen),
         )
 
@@ -400,6 +407,7 @@ def create_app(
     ai_generator_client: AiStructuredClient | None = None,
     entity_vault: EntityVaultDB | None = None,
     experience_store: LlmExperienceStore | None = None,
+    preset_vault: ActionPresetVault | None = None,
     scenario_chat_store: ScenarioChatStore | None = None,
     registry: DeviceRegistry | None = None,
     run_manager: RunManager | None = None,
@@ -458,6 +466,13 @@ def create_app(
         else:
             active_experience_store = LlmExperienceStore(db_path=None)
 
+    resolved_blocks_root = blocks_dir or (repo_root / "blocks")
+    resolved_atomic_catalog = resolved_blocks_root / "atomic_presets_catalog.json"
+    active_preset_vault = preset_vault or ActionPresetVault(
+        dsn=effective_pg_dsn or None,
+        catalog_path=resolved_atomic_catalog if resolved_atomic_catalog.is_file() else None,
+    )
+
     coach_supervisor = AiSupervisorAdvisor.from_settings(
         active_settings,
         active_module_controller,
@@ -469,7 +484,7 @@ def create_app(
     active_apps_dir = apps_dir if apps_dir is not None else default_apps_dir
     active_apps_dir.mkdir(parents=True, exist_ok=True)
 
-    resolved_profiles_json = (blocks_dir or (repo_root / "blocks")) / "domain_profiles.json"
+    resolved_profiles_json = resolved_blocks_root / "domain_profiles.json"
     if entity_vault is not None:
         active_entity_vault = entity_vault
     elif effective_pg_dsn:
@@ -565,6 +580,7 @@ def create_app(
             module_controller=active_module_controller,
             entity_vault=active_entity_vault,
             experience_store=active_experience_store,
+            preset_vault=active_preset_vault,
             apps_dir=active_apps_dir,
         )
     )
@@ -577,6 +593,7 @@ def create_app(
     app.state.run_manager = active_run_manager
     app.state.entity_vault = active_entity_vault
     app.state.experience_store = active_experience_store
+    app.state.preset_vault = active_preset_vault
     app.state.json_block_catalog = json_block_catalog
     app.state.incident_store = active_incident_store
     app.state.module_controller = active_module_controller
@@ -590,6 +607,8 @@ def create_app(
     app.state.chat_architect = chat_architect
     app.state.ocr_engine = active_ocr
     app.state.apps_dir = active_apps_dir
+
+    app.include_router(build_v3_presets_router(active_preset_vault))
 
     @app.get("/api/health")
     async def get_health() -> dict[str, Any]:

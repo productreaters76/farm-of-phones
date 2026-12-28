@@ -175,3 +175,23 @@
 ### [x] Трек 17 (`Ступень 4 — Боевой стенд + управляемый визуальный авто-тур`): `track_17_stand_userspace_postgres_and_on_demand_visual_demo_20261228` — Автономный user-space PostgreSQL без sudo/Docker на стенде Ubuntu `10.10.31.244`, синхронизация базы аккаунтов/опыта LLM, пошаговая инструкция и управляемая визуальная демонстрация с курсором по команде владельца
 - **Статус:** `ВЫКАЧЕНО И АКТИВНО НА БОЕВОМ СТЕНДЕ (v0.9.0, database_backend=postgresql 127.0.0.1:5439, Pixel 10a online, 5 аккаунтов + 68 записей опыта LLM; визуальный авто-тур на предохранителе ожидает прямой команды владельца, 2026-12-28)`
 - **Спецификация, план и руководство:** [spec.md](./tracks/track_17_stand_userspace_postgres_and_on_demand_visual_demo_20261228/spec.md) | [plan.md](./tracks/track_17_stand_userspace_postgres_and_on_demand_visual_demo_20261228/plan.md) | [27_UBUNTU_STAND_V2_DEPLOY_AND_STEP_BY_STEP_GUIDE.md](../artifacts/27_UBUNTU_STAND_V2_DEPLOY_AND_STEP_BY_STEP_GUIDE.md)
+
+---
+
+## Очередь последовательных задач v3.0: Автономное LLM-управление по слепкам экрана, Атомарные JSON-пресеты в PostgreSQL, Дерево Действий Сервиса (`ServiceActionTree`) и `LLM Skills` (`2026-12-28`, утверждено владельцем)
+
+### [x] Трек 18 (`Задача 1/4`): `track_18_atomic_json_presets_and_pg_vault_20261228` — Атомарные переконфигурируемые JSON-пресеты минимальных действий (`AtomicActionPreset`) с причинно-следственными связями в сценариях и хранилище успешных пресетов в PostgreSQL (`ActionPresetVault`)
+- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (PostgreSQL ActionPresetVault + AtomicActionPreset + /api/presets, 2026-12-28)`
+- **Спецификация и план:** [spec.md](./tracks/track_18_atomic_json_presets_and_pg_vault_20261228/spec.md) | [plan.md](./tracks/track_18_atomic_json_presets_and_pg_vault_20261228/plan.md)
+
+### [ ] Трек 19 (`Задача 2/4`): `track_19_live_step_precheck_and_dynamic_rebuilder_20261228` — Пошаговая LLM-перепроверка экрана ПЕРЕД каждым шагом («нужен ли шаг / есть ли кнопка / бургер-меню `☰` / где форма») и динамическая пересборка сценария налету (эталон: мобильный `nordelvpn.com`)
+- **Статус:** `УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — В РАБОТЕ`
+- **Спецификация и план:** [spec.md](./tracks/track_19_live_step_precheck_and_dynamic_rebuilder_20261228/spec.md) | [plan.md](./tracks/track_19_live_step_precheck_and_dynamic_rebuilder_20261228/plan.md)
+
+### [ ] Трек 20 (`Задача 3/4`): `track_20_continuous_snapshots_and_service_action_map_20261228` — Постоянные слепки фреймов/UI, причинно-следственное Дерево Действий Сервиса (`ServiceActionTree`) и двухфазная Карта Навигации в PostgreSQL (`1-й прогон: глубокое изучение -> 2-й и следующие: быстрый проход по дереву/карте`)
+- **Статус:** `УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — В ОЧЕРЕДИ ПОСЛЕ TRACK 19`
+- **Спецификация и план:** [spec.md](./tracks/track_20_continuous_snapshots_and_service_action_map_20261228/spec.md) | [plan.md](./tracks/track_20_continuous_snapshots_and_service_action_map_20261228/plan.md)
+
+### [ ] Трек 21 (`Задача 4/4`): `track_21_llm_skills_self_learning_kb_and_studio_presets_20261228` — База Знаний самообучения LLM v3.0, библиотека модульных `LLM Skills` (включая обход Дерева Действий), боевые системные промпты и UI библиотеки JSON-пресетов / Дерева Действий в студии
+- **Статус:** `УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — В ОЧЕРЕДИ ПОСЛЕ TRACK 20`
+- **Спецификация и план:** [spec.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/spec.md) | [plan.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/plan.md)

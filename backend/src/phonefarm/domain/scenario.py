@@ -576,7 +576,7 @@ def _iter_step_jump_targets(step: ScenarioStep) -> list[str]:
 
 
 class ScenarioDefinition(BaseModel):
-    """Root Scenario DSL v1.0..v1.5 model supporting linear, Graph FSM, and Closed-Loop Blocks."""
+    """Root Scenario DSL v1.0..v1.5 model supporting linear, Graph FSM, and JSON Action Presets."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -589,7 +589,34 @@ class ScenarioDefinition(BaseModel):
     human_profile: HumanProfile = Field(default_factory=HumanProfile)
     correctness: ScenarioCorrectnessContract | None = None
     blocks: list[dict[str, Any]] | None = None
+    presets: list[dict[str, Any]] | None = None
     steps: list[ScenarioStep] = Field(min_length=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _compile_presets_when_steps_omitted(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        raw_presets = data.get("presets")
+        if raw_presets is None:
+            return data
+        if not isinstance(raw_presets, list):
+            raise ValueError("Поле «presets» должно быть массивом JSON-пресетов")
+
+        from phonefarm.domain.action_presets import (
+            AtomicActionPreset,
+            compile_presets_to_steps,
+        )
+
+        validated_presets = [AtomicActionPreset.model_validate(it) for it in raw_presets]
+        copied = dict(data)
+        copied["presets"] = [p.model_dump(mode="json") for p in validated_presets]
+        if not copied.get("steps") and validated_presets:
+            compiled = compile_presets_to_steps(validated_presets)
+            copied["steps"] = [
+                st.model_dump(mode="json", exclude_none=True) for st in compiled
+            ]
+        return copied
 
     @model_validator(mode="after")
     def _validate_unique_ids_graph_and_variables(self) -> ScenarioDefinition:

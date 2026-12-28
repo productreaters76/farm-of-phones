@@ -1,0 +1,116 @@
+{
+  "schema_version": "phonefarm.preset.catalog.v1",
+  "presets": [
+    {
+      "schema_version": "phonefarm.preset.v1",
+      "preset_id": "universal_inspect_snapshot",
+      "kind": "inspect_snapshot",
+      "intent": "inspect_screen_state",
+      "title_ru": "Снять слепок экрана (UI-дерево + OCR + URL) и сверить предусловие",
+      "service_domain": "",
+      "params": {
+        "timeout_ms": 2500
+      },
+      "unlocks_capabilities": ["snapshot_grounded"]
+    },
+    {
+      "schema_version": "phonefarm.preset.v1",
+      "preset_id": "universal_wait_page_ready",
+      "kind": "wait_page_ready",
+      "intent": "wait_boot_or_spinner",
+      "title_ru": "Дождаться завершения загрузки страницы / boot-экрана",
+      "service_domain": "",
+      "params": {
+        "timeout_ms": 6000
+      },
+      "unlocks_capabilities": ["page_ready"]
+    },
+    {
+      "schema_version": "phonefarm.preset.v1",
+      "preset_id": "universal_open_navigation_drawer",
+      "kind": "open_navigation_drawer",
+      "intent": "open_burger_menu",
+      "title_ru": "Открыть скрытое мобильное бургер-меню ☰ / навигацию",
+      "service_domain": "",
+      "params": {
+        "timeout_ms": 5000
+      },
+      "unlocks_capabilities": ["nav_drawer_open", "hidden_nav_actions"]
+    },
+    {
+      "schema_version": "phonefarm.preset.v1",
+      "preset_id": "universal_find_and_tap",
+      "kind": "find_and_tap",
+      "intent": "tap_interactive_element",
+      "title_ru": "Найти целевую кнопку / ссылку на слепке и выполнить нажатие",
+      "service_domain": "",
+      "params": {
+        "target_text": "Sign in",
+        "timeout_ms": 6000
+      }
+    },
+    {
+      "schema_version": "phonefarm.preset.v1",
+      "preset_id": "universal_focus_and_type",
+      "kind": "focus_and_type",
+      "intent": "fill_input_field",
+      "title_ru": "Найти поле ввода, поставить фокус и ввести текст по Gboard",
+      "service_domain": "",
+      "params": {
+        "target_text": "Email",
+        "input_text": "",
+        "timeout_ms": 8000
+      }
+    },
+    {
+      "schema_version": "phonefarm.preset.v1",
+      "preset_id": "universal_toggle_control",
+      "kind": "toggle_control",
+      "intent": "toggle_checkbox_or_like",
+      "title_ru": "Переключить чекбокс / свитч / лайк в целевое состояние (on/off)",
+      "service_domain": "",
+      "params": {
+        "target_text": "I agree",
+        "target_state": "on",
+        "timeout_ms": 4000
+      }
+    },
+    {
+      "schema_version": "phonefarm.preset.v1",
+      "preset_id": "universal_scroll_and_scan",
+      "kind": "scroll_and_scan",
+      "intent": "scroll_to_discover",
+      "title_ru": "Прокрутить экран со снятием нового слепка до целевой области",
+      "service_domain": "",
+      "params": {
+        "target_text": "Submit",
+        "direction": "up",
+        "max_swipes": 4
+      }
+    },
+    {
+      "schema_version": "phonefarm.preset.v1",
+      "preset_id": "universal_submit_and_verify",
+      "kind": "submit_and_verify",
+      "intent": "submit_form",
+      "title_ru": "Отправить форму и подтвердить переход на целевой экран",
+      "service_domain": "",
+      "params": {
+        "target_text": "Submit",
+        "timeout_ms": 8000
+      },
+      "unlocks_capabilities": ["authenticated_account"]
+    },
+    {
+      "schema_version": "phonefarm.preset.v1",
+      "preset_id": "universal_operator_gate",
+      "kind": "operator_gate",
+      "intent": "human_security_gate",
+      "title_ru": "Передать проверку безопасности (CAPTCHA / 2FA) человеку-оператору",
+      "service_domain": "",
+      "params": {
+        "message_ru": "Обнаружена проверка безопасности (CAPTCHA / 2FA). Пройдите проверку вручную и нажмите «▶ Продолжить»."
+      }
+    }
+  ]
+}
