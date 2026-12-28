@@ -2,7 +2,9 @@
 # Однокомандное развертывание автономного сервера PhoneFarm 24/7 на сетевой ПК-стенд (Ubuntu 24/26 LTS / Arch Linux).
 # Поддерживает как системный режим (с sudo -> /opt/phonefarm + /etc/systemd/system/phonefarm-stand.service),
 # так и автономный пользовательский режим без sudo (~/phonefarm + ~/.config/systemd/user/phonefarm-stand.service + cron watchdog),
-# включая автоматический подъем контейнера PostgreSQL 17 (phonefarm-postgres на 127.0.0.1:5439) и миграцию данных.
+# включая переносимый автономный PostgreSQL 17+ (Docker phonefarm-postgres ИЛИ self-contained user-space PostgreSQL на 127.0.0.1:5439 без sudo/Docker/интернета на стенде)
+# и синхронизацию сущностей, доступов к сервисам и базы опыта самообучения LLM.
+# ВАЖНО: визуальная браузерная демонстрация (run_ubuntu_visual_demo.py) НИКОГДА не запускается автоматически при деплое.
 set -euo pipefail
 
 export PATH="${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH}"
@@ -83,9 +85,9 @@ RSYNC_RSH="ssh ${SSH_OPTS[*]}"
 
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "${STAGE_DIR}"' EXIT
-mkdir -p "${STAGE_DIR}/tools/platform-tools"
+mkdir -p "${STAGE_DIR}/tools/platform-tools" "${STAGE_DIR}/tools/wheelhouse"
 
-echo "[1/6] Локальная подготовка сборки (frontend/dist + статический arm64-агент + platform-tools v37+)..."
+echo "[1/6] Локальная подготовка сборки (frontend/dist + arm64-агент + platform-tools + автономный PostgreSQL x86_64)..."
 if [[ "${SKIP_BUILD}" -eq 0 ]]; then
   if command -v npm >/dev/null 2>&1 && [[ -f "${REPO_ROOT}/frontend/package.json" ]]; then
     CI=true npm --prefix "${REPO_ROOT}/frontend" run build
@@ -130,6 +132,53 @@ else
 fi
 chmod 0755 "${STAGE_DIR}/tools/platform-tools/adb"
 
+# Stage offline psycopg wheels + self-contained Linux x86_64 PostgreSQL 17.2 binaries locally
+python3 - "${REPO_ROOT}" <<'PYSTAGE'
+import json
+import pathlib
+import sys
+import tarfile
+import urllib.request
+import zipfile
+
+repo = pathlib.Path(sys.argv[1])
+wh = repo / "tmp" / "wheelhouse"
+wh.mkdir(parents=True, exist_ok=True)
+
+for pkg_name in ("psycopg", "psycopg-binary"):
+    existing = list(wh.glob(f"{pkg_name.replace('-', '_')}*.whl"))
+    if existing:
+        continue
+    meta = json.loads(urllib.request.urlopen(f"https://pypi.org/pypi/{pkg_name}/3.3.11/json", timeout=20).read())
+    for item in meta.get("urls", []):
+        fn = item.get("filename", "")
+        if pkg_name == "psycopg" and fn.endswith("-py3-none-any.whl"):
+            urllib.request.urlretrieve(item["url"], wh / fn)
+        elif pkg_name == "psycopg-binary" and "cp314" in fn and "manylinux" in fn and "x86_64" in fn:
+            urllib.request.urlretrieve(item["url"], wh / fn)
+
+pg_dir = repo / "tmp" / "pgsql_bundle"
+pg_out = pg_dir / "extracted"
+if not (pg_out / "bin" / "postgres").is_file():
+    pg_dir.mkdir(parents=True, exist_ok=True)
+    jar_path = pg_dir / "pg17-linux-amd64.jar"
+    if not jar_path.is_file():
+        urllib.request.urlretrieve(
+            "https://repo1.maven.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-linux-amd64/17.2.0/embedded-postgres-binaries-linux-amd64-17.2.0.jar",
+            jar_path,
+        )
+    pg_out.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(jar_path) as zf:
+        txz_name = [n for n in zf.namelist() if n.endswith(".txz")][0]
+        txz_path = pg_dir / txz_name
+        with zf.open(txz_name) as src, open(txz_path, "wb") as dst:
+            dst.write(src.read())
+    with tarfile.open(txz_path, "r:xz") as tf:
+        tf.extractall(pg_out)
+PYSTAGE
+
+cp -a "${REPO_ROOT}/tmp/wheelhouse/." "${STAGE_DIR}/tools/wheelhouse/"
+
 REMOTE_HOME="$(ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" 'printf "%s" "$HOME"')"
 REMOTE_UID="$(ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" 'id -u')"
 
@@ -165,10 +214,10 @@ echo "[2/6] Подготовка каталога ${REMOTE_DIR} на стенд�
 if [[ "${HAS_SUDO}" -eq 1 ]]; then
   run_remote_sudo "mkdir -p '${REMOTE_DIR}' && chown -R '${REMOTE_USER}:${REMOTE_USER}' '${REMOTE_DIR}'"
 else
-  ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "mkdir -p '${REMOTE_DIR}'"
+  ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "mkdir -p '${REMOTE_DIR}/tools/pgsql'"
 fi
 
-echo "[3/6] Синхронизация кода проекта, фронтенда, сценариев, каталога ./apps/ и инструментов..."
+echo "[3/6] Синхронизация кода проекта, фронтенда, сценариев, каталога ./apps/ и PostgreSQL..."
 rsync -az --delete -e "${RSYNC_RSH}" \
   --exclude '.git/' \
   --exclude '.venv/' \
@@ -187,6 +236,10 @@ rsync -az --delete -e "${RSYNC_RSH}" \
   "${REPO_ROOT}/" "${TARGET_SSH}:${REMOTE_DIR}/"
 
 rsync -az -e "${RSYNC_RSH}" "${STAGE_DIR}/tools/" "${TARGET_SSH}:${REMOTE_DIR}/tools/"
+REMOTE_HAS_DOCKER="$(ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1 && echo 1 || echo 0")"
+if [[ "${REMOTE_HAS_DOCKER}" != "1" && -d "${REPO_ROOT}/tmp/pgsql_bundle/extracted" ]]; then
+  rsync -az -e "${RSYNC_RSH}" "${REPO_ROOT}/tmp/pgsql_bundle/extracted/" "${TARGET_SSH}:${REMOTE_DIR}/tools/pgsql/"
+fi
 if [[ -d "${REPO_ROOT}/apps" ]]; then
   rsync -az -e "${RSYNC_RSH}" "${REPO_ROOT}/apps/" "${TARGET_SSH}:${REMOTE_DIR}/apps/"
 fi
@@ -201,25 +254,7 @@ if [[ "${HAS_SUDO}" -eq 1 ]]; then
 else
   echo "[4/6] Настройка пользовательского окружения стенда без sudo (uv x86_64 static + защита от сна сессии)..."
   ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "python3 - <<'PY'
-import os, pathlib, subprocess, tarfile, tempfile, urllib.request
-
-local_bin = pathlib.Path.home() / '.local' / 'bin'
-local_bin.mkdir(parents=True, exist_ok=True)
-uv_bin = local_bin / 'uv'
-if not uv_bin.is_file():
-    url = 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-musl.tar.gz'
-    with tempfile.TemporaryDirectory() as td:
-        arc = pathlib.Path(td) / 'uv.tar.gz'
-        urllib.request.urlretrieve(url, arc)
-        with tarfile.open(arc, 'r:gz') as tf:
-            for member in tf.getmembers():
-                base = os.path.basename(member.name)
-                if base in ('uv', 'uvx') and member.isfile():
-                    f = tf.extractfile(member)
-                    if f is not None:
-                        dst = local_bin / base
-                        dst.write_bytes(f.read())
-                        dst.chmod(0o755)
+import subprocess
 try:
     subprocess.run(['gsettings', 'set', 'org.gnome.settings-daemon.plugins.power', 'sleep-inactive-ac-type', 'nothing'], check=False)
 except Exception:
@@ -227,7 +262,7 @@ except Exception:
 PY"
 fi
 
-echo "[5/6] Перенос доверенного ключа ~/.android/adbkey, запуск PostgreSQL 17 и сборка окружения Python + службы 24/7..."
+echo "[5/6] Перенос ключа ~/.android/adbkey, запуск PostgreSQL (127.0.0.1:5439), синхронизация БД и перезапуск службы 24/7..."
 if [[ -f "${HOME}/.android/adbkey" && -f "${HOME}/.android/adbkey.pub" ]]; then
   ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "mkdir -p '${REMOTE_HOME}/.android' && chmod 0700 '${REMOTE_HOME}/.android'"
   rsync -az -e "${RSYNC_RSH}" "${HOME}/.android/adbkey" "${HOME}/.android/adbkey.pub" "${TARGET_SSH}:${REMOTE_HOME}/.android/"
@@ -252,6 +287,7 @@ PG_PORT="${PHONEFARM_PG_PORT:-5439}"
 PG_DB="${PHONEFARM_PG_DB:-phonefarm}"
 PG_USER="${PHONEFARM_PG_USER:-phonefarm}"
 PG_PASSWORD="${PHONEFARM_PG_PASSWORD:-}"
+LOCAL_SOURCE_DB_URL=""
 
 if [[ -f "${REPO_ROOT}/.env" ]]; then
   while IFS='=' read -r k v; do
@@ -265,28 +301,137 @@ if [[ -f "${REPO_ROOT}/.env" ]]; then
       PHONEFARM_AGENT_TOKEN) [[ -z "${AGENT_TOKEN}" && -n "${v}" ]] && AGENT_TOKEN="${v}" ;;
       PHONEFARM_DASHBOARD_PASSWORD) [[ -z "${DASHBOARD_PASSWORD}" && -n "${v}" ]] && DASHBOARD_PASSWORD="${v}" ;;
       PHONEFARM_PG_PASSWORD) [[ -z "${PG_PASSWORD}" && -n "${v}" ]] && PG_PASSWORD="${v}" ;;
+      PHONEFARM_DATABASE_URL) [[ -n "${v}" ]] && LOCAL_SOURCE_DB_URL="${v}" ;;
     esac
   done < "${REPO_ROOT}/.env"
 fi
 
-if [[ -z "${AGENT_TOKEN}" && -n "${EXISTING_REMOTE_ENV}" ]]; then
-  AGENT_TOKEN="$(read_kv_from_text "PHONEFARM_AGENT_TOKEN" "${EXISTING_REMOTE_ENV}")"
+if [[ -n "${EXISTING_REMOTE_ENV}" ]]; then
+  EXISTING_STAND_TOKEN="$(read_kv_from_text "PHONEFARM_AGENT_TOKEN" "${EXISTING_REMOTE_ENV}")"
+  [[ -n "${EXISTING_STAND_TOKEN}" ]] && AGENT_TOKEN="${EXISTING_STAND_TOKEN}"
+  if [[ -z "${CLI_DASHBOARD_PASSWORD}" ]]; then
+    EXISTING_STAND_PASS="$(read_kv_from_text "PHONEFARM_DASHBOARD_PASSWORD" "${EXISTING_REMOTE_ENV}")"
+    [[ -n "${EXISTING_STAND_PASS}" ]] && DASHBOARD_PASSWORD="${EXISTING_STAND_PASS}"
+  fi
+  EXISTING_STAND_PG_PASS="$(read_kv_from_text "PHONEFARM_PG_PASSWORD" "${EXISTING_REMOTE_ENV}")"
+  [[ -n "${EXISTING_STAND_PG_PASS}" ]] && PG_PASSWORD="${EXISTING_STAND_PG_PASS}"
 fi
+
 if [[ -z "${AGENT_TOKEN}" ]]; then
   AGENT_TOKEN="pfa_$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
-fi
-if [[ -z "${DASHBOARD_PASSWORD}" && -n "${EXISTING_REMOTE_ENV}" ]]; then
-  DASHBOARD_PASSWORD="$(read_kv_from_text "PHONEFARM_DASHBOARD_PASSWORD" "${EXISTING_REMOTE_ENV}")"
-fi
-if [[ -z "${PG_PASSWORD}" && -n "${EXISTING_REMOTE_ENV}" ]]; then
-  PG_PASSWORD="$(read_kv_from_text "PHONEFARM_PG_PASSWORD" "${EXISTING_REMOTE_ENV}")"
 fi
 if [[ -z "${PG_PASSWORD}" ]]; then
   PG_PASSWORD="PfPg_$(python3 -c 'import secrets; print(secrets.token_urlsafe(16))')"
 fi
 
-REMOTE_HAS_DOCKER="$(ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1 && echo 1 || echo 0")"
-if [[ "${REMOTE_HAS_DOCKER}" == "1" ]]; then
+cat > "${STAGE_DIR}/ensure_userspace_postgres.sh" <<'PGHELPER'
+#!/usr/bin/env bash
+set -euo pipefail
+
+REMOTE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ENV_FILE="${REMOTE_DIR}/.env"
+if [[ -f "${ENV_FILE}" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "${ENV_FILE}"
+  set +a
+fi
+
+PG_PORT="${PHONEFARM_PG_PORT:-5439}"
+PG_DB="${PHONEFARM_PG_DB:-phonefarm}"
+PG_USER="${PHONEFARM_PG_USER:-phonefarm}"
+PG_PASSWORD="${PHONEFARM_PG_PASSWORD:-}"
+
+PG_ROOT="${REMOTE_DIR}/tools/pgsql"
+PGDATA="${REMOTE_DIR}/data/pgdata"
+PGSOCK="${REMOTE_DIR}/data/pgsock"
+PGLOG="${REMOTE_DIR}/logs/postgresql.log"
+
+find_pg_layout() {
+  if [[ -x "${PG_ROOT}/bin/postgres" && -x "${PG_ROOT}/bin/initdb" ]]; then
+    printf '%s|%s|' "${PG_ROOT}/bin" "${PG_ROOT}/share/postgresql"
+    return 0
+  fi
+  local cand ver_dir
+  for cand in "${PG_ROOT}"/usr/lib/postgresql/*/bin; do
+    if [[ -x "${cand}/postgres" && -x "${cand}/initdb" ]]; then
+      ver_dir="$(basename "$(dirname "${cand}")")"
+      printf '%s|%s|%s' "${cand}" "${PG_ROOT}/usr/share/postgresql/${ver_dir}" "${PG_ROOT}/usr/lib/x86_64-linux-gnu"
+      return 0
+    fi
+  done
+  return 1
+}
+
+LAYOUT="$(find_pg_layout || true)"
+if [[ -z "${LAYOUT}" ]]; then
+  echo "WARN: self-contained PostgreSQL binaries not found under ${PG_ROOT}" >&2
+  exit 1
+fi
+IFS='|' read -r PGBIN PGSHARE EXTRA_LD <<< "${LAYOUT}"
+if [[ -n "${EXTRA_LD}" ]]; then
+  export LD_LIBRARY_PATH="${EXTRA_LD}:${LD_LIBRARY_PATH:-}"
+fi
+
+mkdir -p "${REMOTE_DIR}/data" "${REMOTE_DIR}/logs" "${PGSOCK}"
+chmod 0700 "${PGSOCK}"
+export LC_ALL="C"
+export LANG="C"
+
+if [[ ! -f "${PGDATA}/PG_VERSION" ]]; then
+  mkdir -p "${PGDATA}"
+  chmod 0700 "${PGDATA}"
+  PWFILE="$(mktemp)"
+  chmod 0600 "${PWFILE}"
+  printf '%s\n' "${PG_PASSWORD}" > "${PWFILE}"
+  "${PGBIN}/initdb" -D "${PGDATA}" -L "${PGSHARE}" -U "${PG_USER}" --pwfile="${PWFILE}" -A scram-sha-256 -E UTF8 --locale=C >/dev/null
+  rm -f "${PWFILE}"
+
+  cat >> "${PGDATA}/postgresql.conf" <<PGCONF
+
+# PhoneFarm autonomous user-space PostgreSQL settings
+listen_addresses = '127.0.0.1'
+port = ${PG_PORT}
+unix_socket_directories = '${PGSOCK}'
+max_connections = 64
+shared_buffers = 128MB
+PGCONF
+fi
+
+if ! "${PGBIN}/pg_ctl" -D "${PGDATA}" status >/dev/null 2>&1; then
+  "${PGBIN}/pg_ctl" -D "${PGDATA}" -l "${PGLOG}" -w start >/dev/null
+fi
+
+VENV_PY="${REMOTE_DIR}/backend/.venv/bin/python"
+if [[ -x "${VENV_PY}" ]]; then
+  "${VENV_PY}" - "${PG_USER}" "${PG_PASSWORD}" "${PG_PORT}" "${PG_DB}" <<'PYDB'
+import sys
+import psycopg
+from psycopg import sql
+
+user, pwd, port, dbname = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+with psycopg.connect(
+    host="127.0.0.1",
+    port=port,
+    user=user,
+    password=pwd,
+    dbname="postgres",
+    autocommit=True,
+) as conn:
+    row = conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (dbname,)).fetchone()
+    if row is None:
+        conn.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(
+            sql.Identifier(dbname),
+            sql.Identifier(user),
+        ))
+PYDB
+fi
+PGHELPER
+chmod 0755 "${STAGE_DIR}/ensure_userspace_postgres.sh"
+rsync -az -e "${RSYNC_RSH}" "${STAGE_DIR}/ensure_userspace_postgres.sh" "${TARGET_SSH}:${REMOTE_DIR}/tools/ensure_userspace_postgres.sh"
+
+REMOTE_HAS_USERSPACE_PG="$(ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "(test -x '${REMOTE_DIR}/tools/pgsql/bin/postgres' || ls '${REMOTE_DIR}'/tools/pgsql/usr/lib/postgresql/*/bin/postgres >/dev/null 2>&1) && echo 1 || echo 0")"
+if [[ "${REMOTE_HAS_DOCKER}" == "1" || "${REMOTE_HAS_USERSPACE_PG}" == "1" ]]; then
   DATABASE_URL="postgresql://${PG_USER}:${PG_PASSWORD}@127.0.0.1:${PG_PORT}/${PG_DB}"
 else
   DATABASE_URL=""
@@ -317,10 +462,24 @@ PHONEFARM_AI_AUTO_FALLBACK_SEQUENTIAL=true
 EOF
 chmod 0600 "${STAGE_DIR}/stand.env"
 rsync -az -e "${RSYNC_RSH}" "${STAGE_DIR}/stand.env" "${TARGET_SSH}:${REMOTE_DIR}/.env"
-ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "chmod 0600 '${REMOTE_DIR}/.env' && mkdir -p '${REMOTE_DIR}/logs' '${REMOTE_DIR}/data' && PATH='${REMOTE_HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin' uv sync --project '${REMOTE_DIR}/backend' --no-dev"
+
+# Stop both systemd user service AND any legacy nohup fallback process holding :8765 (bracket pattern avoids self-match)
+ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "export PATH='${REMOTE_HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin'; XDG_RUNTIME_DIR='/run/user/${REMOTE_UID}' systemctl --user stop phonefarm-stand.service >/dev/null 2>&1 || true; pkill -u '${REMOTE_USER}' -f '[s]cripts/run_physical.py' >/dev/null 2>&1 || true; sleep 1; chmod 0600 '${REMOTE_DIR}/.env' && mkdir -p '${REMOTE_DIR}/logs' '${REMOTE_DIR}/data' && if [[ -x '${REMOTE_DIR}/backend/.venv/bin/python' ]]; then uv pip install --python '${REMOTE_DIR}/backend/.venv/bin/python' --no-index --find-links '${REMOTE_DIR}/tools/wheelhouse' '${REMOTE_DIR}/tools/wheelhouse/'*.whl && PYTHONPATH='${REMOTE_DIR}/backend/src' '${REMOTE_DIR}/backend/.venv/bin/python' -c 'import phonefarm' >/dev/null 2>&1; else uv sync --project '${REMOTE_DIR}/backend' --no-dev; fi"
 
 if [[ "${REMOTE_HAS_DOCKER}" == "1" ]]; then
-  ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "cd '${REMOTE_DIR}' && docker compose -p phonefarm-db -f docker-compose.postgres.yml --env-file '${REMOTE_DIR}/.env' up -d --wait && PATH='${REMOTE_HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin' uv run --project '${REMOTE_DIR}/backend' python '${REMOTE_DIR}/scripts/migrate_to_postgres.py' --remove-sqlite"
+  ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "cd '${REMOTE_DIR}' && docker compose -p phonefarm-db -f docker-compose.postgres.yml --env-file '${REMOTE_DIR}/.env' up -d --wait && '${REMOTE_DIR}/backend/.venv/bin/python' '${REMOTE_DIR}/scripts/migrate_to_postgres.py' --remove-sqlite"
+elif [[ "${REMOTE_HAS_USERSPACE_PG}" == "1" ]]; then
+  ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "'${REMOTE_DIR}/tools/ensure_userspace_postgres.sh' && '${REMOTE_DIR}/backend/.venv/bin/python' '${REMOTE_DIR}/scripts/migrate_to_postgres.py' --remove-sqlite"
+fi
+
+# Synchronize local PostgreSQL seed snapshot (entities, 5+ service accounts, domain profiles, 68+ LLM experience records)
+if [[ -n "${DATABASE_URL}" && -n "${LOCAL_SOURCE_DB_URL}" ]] && command -v uv >/dev/null 2>&1; then
+  if uv run --project "${REPO_ROOT}/backend" python "${REPO_ROOT}/scripts/sync_postgres_seed.py" export --file "${STAGE_DIR}/pg_seed.json" --dsn "${LOCAL_SOURCE_DB_URL}"; then
+    chmod 0600 "${STAGE_DIR}/pg_seed.json"
+    rsync -az -e "${RSYNC_RSH}" "${STAGE_DIR}/pg_seed.json" "${TARGET_SSH}:${REMOTE_DIR}/data/.pg_seed_tmp.json"
+    ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "chmod 0600 '${REMOTE_DIR}/data/.pg_seed_tmp.json' && '${REMOTE_DIR}/backend/.venv/bin/python' '${REMOTE_DIR}/scripts/sync_postgres_seed.py' import --file '${REMOTE_DIR}/data/.pg_seed_tmp.json'; rm -f '${REMOTE_DIR}/data/.pg_seed_tmp.json'"
+    rm -f "${STAGE_DIR}/pg_seed.json"
+  fi
 fi
 
 if [[ "${HAS_SUDO}" -eq 1 ]]; then
@@ -345,7 +504,8 @@ Environment="HOME=${REMOTE_HOME}"
 Environment="PATH=${REMOTE_DIR}/tools/platform-tools:${REMOTE_HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin"
 Environment="PYTHONUNBUFFERED=1"
 EnvironmentFile=-${REMOTE_DIR}/.env
-ExecStart=/usr/bin/env uv run --project ${REMOTE_DIR}/backend python ${REMOTE_DIR}/scripts/run_physical.py --host 0.0.0.0 --port 8765
+ExecStartPre=-${REMOTE_DIR}/tools/ensure_userspace_postgres.sh
+ExecStart=${REMOTE_DIR}/backend/.venv/bin/python ${REMOTE_DIR}/scripts/run_physical.py --host 0.0.0.0 --port 8765
 Restart=always
 RestartSec=3
 TimeoutStopSec=15
@@ -368,6 +528,8 @@ fi
 
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   cd "${REMOTE_DIR}" && docker compose -p phonefarm-db -f docker-compose.postgres.yml --env-file "${REMOTE_DIR}/.env" up -d >/dev/null 2>&1 || true
+elif [[ -x "${REMOTE_DIR}/tools/ensure_userspace_postgres.sh" ]]; then
+  "${REMOTE_DIR}/tools/ensure_userspace_postgres.sh" >/dev/null 2>&1 || true
 fi
 
 if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=2)" >/dev/null 2>&1; then
@@ -379,14 +541,14 @@ if [[ -d "\${XDG_RUNTIME_DIR}" ]] && systemctl --user is-system-running >/dev/nu
 fi
 
 cd "${REMOTE_DIR}"
-nohup uv run --project "${REMOTE_DIR}/backend" python "${REMOTE_DIR}/scripts/run_physical.py" --host 0.0.0.0 --port 8765 >>"${REMOTE_DIR}/logs/stand-fallback.log" 2>&1 </dev/null &
+nohup "${REMOTE_DIR}/backend/.venv/bin/python" "${REMOTE_DIR}/scripts/run_physical.py" --host 0.0.0.0 --port 8765 >>"${REMOTE_DIR}/logs/stand-fallback.log" 2>&1 </dev/null &
 EOF
   chmod 0755 "${STAGE_DIR}/ensure_stand_alive.sh"
 
   ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "mkdir -p '${REMOTE_HOME}/.config/systemd/user'"
   rsync -az -e "${RSYNC_RSH}" "${STAGE_DIR}/phonefarm-stand.user.service" "${TARGET_SSH}:${REMOTE_HOME}/.config/systemd/user/phonefarm-stand.service"
   rsync -az -e "${RSYNC_RSH}" "${STAGE_DIR}/ensure_stand_alive.sh" "${TARGET_SSH}:${REMOTE_DIR}/tools/ensure_stand_alive.sh"
-  ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "chmod 0755 '${REMOTE_DIR}/tools/ensure_stand_alive.sh' && (crontab -l 2>/dev/null | grep -v 'ensure_stand_alive.sh' || true; echo '@reboot ${REMOTE_DIR}/tools/ensure_stand_alive.sh >/dev/null 2>&1'; echo '*/2 * * * * ${REMOTE_DIR}/tools/ensure_stand_alive.sh >/dev/null 2>&1') | crontab - && XDG_RUNTIME_DIR='/run/user/${REMOTE_UID}' systemctl --user daemon-reload && XDG_RUNTIME_DIR='/run/user/${REMOTE_UID}' systemctl --user enable phonefarm-stand.service && XDG_RUNTIME_DIR='/run/user/${REMOTE_UID}' systemctl --user restart phonefarm-stand.service"
+  ssh "${SSH_OPTS[@]}" "${TARGET_SSH}" "chmod 0755 '${REMOTE_DIR}/tools/ensure_stand_alive.sh' && (crontab -l 2>/dev/null | grep -v 'ensure_stand_alive.sh' || true; echo '@reboot ${REMOTE_DIR}/tools/ensure_stand_alive.sh >/dev/null 2>&1'; echo '*/2 * * * * ${REMOTE_DIR}/tools/ensure_stand_alive.sh >/dev/null 2>&1') | crontab - && (XDG_RUNTIME_DIR='/run/user/${REMOTE_UID}' systemctl --user daemon-reload && XDG_RUNTIME_DIR='/run/user/${REMOTE_UID}' systemctl --user enable phonefarm-stand.service && XDG_RUNTIME_DIR='/run/user/${REMOTE_UID}' systemctl --user restart phonefarm-stand.service || '${REMOTE_DIR}/tools/ensure_stand_alive.sh') && sleep 1 && '${REMOTE_DIR}/tools/ensure_stand_alive.sh'"
 fi
 
 echo "[6/6] Проверка готовности автономного Веб-дашборда http://${REMOTE_HOST}:8765/api/health ..."
@@ -421,6 +583,7 @@ echo " Автономный стенд PhoneFarm 24/7 успешно разве�
 echo " - По IP в офисной сети:    http://${REMOTE_HOST}:8765"
 echo " - По имени mDNS (.local):  http://${ACTUAL_REMOTE_HOSTNAME}.local:8765"
 echo " - Каталог на стенде:       ${REMOTE_DIR}"
+echo " - СУБД PostgreSQL:         ${DATABASE_URL:+АКТИВНА (127.0.0.1:${PG_PORT}/${PG_DB})}"
 echo " - Вход по паролю:          ${AUTH_STATE}"
 echo " - USB Hotplug + eth9 Net:  АКТИВЕН (можно подключать смартфон)"
 echo "=================================================================="

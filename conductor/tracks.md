@@ -19,6 +19,7 @@
 - [24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md](../artifacts/24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md)
 - [25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md](../artifacts/25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md)
 - [26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md](../artifacts/26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md)
+- [27_UBUNTU_STAND_V2_DEPLOY_AND_STEP_BY_STEP_GUIDE.md](../artifacts/27_UBUNTU_STAND_V2_DEPLOY_AND_STEP_BY_STEP_GUIDE.md)
 
 
 ---
@@ -91,7 +92,7 @@
 - **Отчет испытаний и Docs:** [19_STUDIO_STABILIZATION_AND_HIGH_FPS_STREAM_REPORT.md](../artifacts/19_STUDIO_STABILIZATION_AND_HIGH_FPS_STREAM_REPORT.md) | [20_DOCS_AI_DYNAMIC_CONDITIONS_AND_AUTONOMOUS_RUN_NOTES.md](../artifacts/20_DOCS_AI_DYNAMIC_CONDITIONS_AND_AUTONOMOUS_RUN_NOTES.md)
 
 ### [x] Track 07 — Модульные JSON-блоки, обратная связь, база сущностей и проверка корректности
-- **Статус:** локальные подтреки `07.C + 07.D + 07.E` завершены (`100%`) и запушены; финальный боевой выкат на стенд Ubuntu отложен в общий финальный этап Ступени 4.
+- **Статус:** подтреки `07.C + 07.D + 07.E` завершены и выкачены на боевой стенд Ubuntu `10.10.31.244` (`v0.9.0`, `2026-12-28`).
 - **План:** [plan.md](./tracks/track_07_modular_json_blocks_3tier_ai_and_correctness_20261224/plan.md)
 - **Отчёт:** [22_MODULAR_JSON_BLOCKS_3TIER_AI_AND_CORRECTNESS_REPORT.md](../artifacts/22_MODULAR_JSON_BLOCKS_3TIER_AI_AND_CORRECTNESS_REPORT.md)
 
@@ -132,44 +133,45 @@
 ---
 
 ### [x] Задача 1 (`Track 07.E`): `track_07e_sar_self_healing_persistence_and_loop_guard_20261227` — Укрепление ядра САР + База самообучения LLM (`LlmExperienceStore` с записью успехов/неудач и монотонным затвором)
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (b617ab2, 2026-12-27)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (b617ab2, 2026-12-28)`
 - **Спецификация и план:** [spec.md](./tracks/track_07e_sar_self_healing_persistence_and_loop_guard_20261227/spec.md) | [plan.md](./tracks/track_07e_sar_self_healing_persistence_and_loop_guard_20261227/plan.md)
 
 ### [x] Задача 2 (`Track 09`): `track_09_parallel_3service_onboarding_and_self_learning_20261227` — Единый параллельный алгоритм регистрации и онбординга **3 сервисов (`Google + Яндекс ID + Proton`)** в параллельных процессах (строго 10 итераций обратной связи и самообучения LLM)
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (10/10 итераций, 1.0000 с живой grok-4.7, 2026-12-27)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (10/10 итераций, 1.0000 с живой grok-4.7, 2026-12-28)`
 - **Спецификация, план и отчёт:** [spec.md](./tracks/track_09_parallel_3service_onboarding_and_self_learning_20261227/spec.md) | [plan.md](./tracks/track_09_parallel_3service_onboarding_and_self_learning_20261227/plan.md) | [24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md](../artifacts/24_PARALLEL_3SERVICE_10ITER_SELF_LEARNING_REPORT.md)
 
 ### [x] Задача 3 (`Track 10`): `track_10_universal_cms_and_wordpress_registration_20261227` — Универсальная регистрация на произвольных сайтах и CMS (эталон — **`WordPress`**) на самообучающемся контуре
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (WordPress + WooCommerce + CMS 3-process 10-iter 1.0000, 2026-12-27)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (WordPress + WooCommerce + CMS 3-process 10-iter 1.0000, 2026-12-28)`
 - **Спецификация и план:** [spec.md](./tracks/track_10_universal_cms_and_wordpress_registration_20261227/spec.md) | [plan.md](./tracks/track_10_universal_cms_and_wordpress_registration_20261227/plan.md)
 
 ### [x] Задача 4 (`Track 11`): `track_11_hands_free_web_and_social_actions_20261227` — Hands-Free сценарии действий AI-помощника на разных сайтах (Скролл ленты, Лайки, Любые реакции, Комментирование)
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ (4 действия + 3-site 10-iter 1.0000, 2026-12-27)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (4 действия + 3-site 10-iter 1.0000, 2026-12-28)`
 - **Спецификация и план:** [spec.md](./tracks/track_11_hands_free_web_and_social_actions_20261227/spec.md) | [plan.md](./tracks/track_11_hands_free_web_and_social_actions_20261227/plan.md)
 
 ---
 
-## Очередь последовательных задач v2.0: PostgreSQL, Универсальная Авторизация/Действия, База Знаний LLM и Чат-Архитектор Сценариев Налету (`2026-12-27`)
+## Очередь последовательных задач v2.0: PostgreSQL, Универсальная Авторизация/Действия, База Знаний LLM и Чат-Архитектор Сценариев Налету (`2026-12-27`..`2026-12-28`)
 
-### [x] Трек 12 (`Задача 1/5`): `track_12_postgresql_migration_and_unified_vault_20261227` — Переход с SQLite на PostgreSQL (`phonefarm-postgres` `127.0.0.1:5439`) и полный перенос всех данных, опыта LLM и всех аккаунтов в БД
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (6412aa7, PostgreSQL 17 127.0.0.1:5439, 5 аккаунтов, 68 записей опыта LLM, 2026-12-27)`
+### [x] Трек 12 (`Задача 1/5`): `track_12_postgresql_migration_and_unified_vault_20261227` — Переход с SQLite на PostgreSQL (`127.0.0.1:5439`) и полный перенос всех данных, опыта LLM и всех аккаунтов в БД
+- **Статус:** `ЗАВЕРШЕНО И ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (6412aa7, PostgreSQL 127.0.0.1:5439, 5 аккаунтов, 68 записей опыта LLM, 2026-12-28)`
 - **Спецификация и план:** [spec.md](./tracks/track_12_postgresql_migration_and_unified_vault_20261227/spec.md) | [plan.md](./tracks/track_12_postgresql_migration_and_unified_vault_20261227/plan.md)
 
 ### [x] Трек 13 (`Задача 2/5`): `track_13_universal_any_form_auth_and_registration_20261227` — Единый универсальный блок регистрации и входа для ЛЮБОЙ формы без привязки к CMS (`universal_web_auth` + автопринятие решений системой после отправки)
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (41d081f, universal_web_auth: auto/register/login + PostgreSQL + AI-реакция, 2026-12-27)`
+- **Статус:** `ЗАВЕРШЕНО И ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (41d081f, universal_web_auth: auto/register/login + PostgreSQL + AI-реакция, 2026-12-28)`
 - **Спецификация и план:** [spec.md](./tracks/track_13_universal_any_form_auth_and_registration_20261227/spec.md) | [plan.md](./tracks/track_13_universal_any_form_auth_and_registration_20261227/plan.md)
 
 ### [x] Трек 14 (`Задача 3/5`): `track_14_configurable_action_object_and_loops_20261227` — Единый конфигурируемый объект действий (`universal_interaction`: лайк вкл/выкл, рилсы/поток `x100` в цикле FSM, реакции, статьи, комментарии, заполнение профиля, обход страниц сайта)
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (f84e9c5, LoopGateStep FSM x100 + ConfigurableActionSpec ВКЛ/ВЫКЛ, 2026-12-27)`
+- **Статус:** `ЗАВЕРШЕНО И ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (f84e9c5, LoopGateStep FSM x100 + ConfigurableActionSpec ВКЛ/ВЫКЛ, 2026-12-28)`
 - **Спецификация и план:** [spec.md](./tracks/track_14_configurable_action_object_and_loops_20261227/spec.md) | [plan.md](./tracks/track_14_configurable_action_object_and_loops_20261227/plan.md)
 
 ### [x] Трек 15 (`Задача 4/5`): `track_15_system_knowledge_base_for_llm_scenario_prompts_20261227` — Полная структурированная База Знаний о системе PhoneFarm для эталонного построения промптов LLM (`PhoneFarmKnowledgeBase`)
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (57ebda1, PhoneFarmKnowledgeBase v2.0 + артефакт 25 + PostgreSQL-контекст без утечки секретов, 2026-12-27)`
+- **Статус:** `ЗАВЕРШЕНО И ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (57ebda1, PhoneFarmKnowledgeBase v2.0 + артефакт 25 + PostgreSQL-контекст без утечки секретов, 2026-12-28)`
 - **Спецификация, план и документ:** [spec.md](./tracks/track_15_system_knowledge_base_for_llm_scenario_prompts_20261227/spec.md) | [plan.md](./tracks/track_15_system_knowledge_base_for_llm_scenario_prompts_20261227/plan.md) | [25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md](../artifacts/25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md)
 
 ### [x] Трек 16 (`Задача 5/5`): `track_16_interactive_chat_scenario_architect_on_the_fly_20261227` — Интерактивный Чат-модуль создания, доработки и пересоздания сценариев налету (`ChatScenarioArchitect` + PostgreSQL история чатов + UI в Make Studio)
-- **Статус:** `СТУПЕНИ 1–3 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ (ChatScenarioArchitect + ScenarioChatStore PG + ScenarioChatPopover + живая grok-4.7, 2026-12-27)`
+- **Статус:** `ЗАВЕРШЕНО И ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (ChatScenarioArchitect + ScenarioChatStore PG + ScenarioChatPopover + живая grok-4.7, 2026-12-28)`
 - **Спецификация, план и сводный отчёт:** [spec.md](./tracks/track_16_interactive_chat_scenario_architect_on_the_fly_20261227/spec.md) | [plan.md](./tracks/track_16_interactive_chat_scenario_architect_on_the_fly_20261227/plan.md) | [26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md](../artifacts/26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md)
 
-### [ ] Финальный общий этап (Ступень 4): Выкат на боевой стенд Ubuntu `10.10.31.244` и живая приёмка на физическом `Google Pixel 10a`
-- Выполняется одной раскаткой `./scripts/deploy_to_stand.sh um1@10.10.31.244`, когда появится сетевой доступ к офисному стенду.
+### [x] Трек 17 (`Ступень 4 — Боевой стенд + управляемый визуальный авто-тур`): `track_17_stand_userspace_postgres_and_on_demand_visual_demo_20261228` — Автономный user-space PostgreSQL без sudo/Docker на стенде Ubuntu `10.10.31.244`, синхронизация базы аккаунтов/опыта LLM, пошаговая инструкция и управляемая визуальная демонстрация с курсором по команде владельца
+- **Статус:** `ВЫКАЧЕНО И АКТИВНО НА БОЕВОМ СТЕНДЕ (v0.9.0, database_backend=postgresql 127.0.0.1:5439, Pixel 10a online, 5 аккаунтов + 68 записей опыта LLM; визуальный авто-тур на предохранителе ожидает прямой команды владельца, 2026-12-28)`
+- **Спецификация, план и руководство:** [spec.md](./tracks/track_17_stand_userspace_postgres_and_on_demand_visual_demo_20261228/spec.md) | [plan.md](./tracks/track_17_stand_userspace_postgres_and_on_demand_visual_demo_20261228/plan.md) | [27_UBUNTU_STAND_V2_DEPLOY_AND_STEP_BY_STEP_GUIDE.md](../artifacts/27_UBUNTU_STAND_V2_DEPLOY_AND_STEP_BY_STEP_GUIDE.md)
