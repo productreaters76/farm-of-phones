@@ -1,5 +1,6 @@
-"""Authoritative System Knowledge Base (`PhoneFarmKnowledgeBase`, Track 15) for LLM Scenario
-Prompt Construction, Zero-Secret PostgreSQL Context Injection, and Semantic Intent Compilation.
+"""Authoritative System Knowledge Base (`PhoneFarmKnowledgeBase v3.0`, Track 15 + Track 21)
+for LLM Scenario Prompt Construction, Modular `LLM Skills`, PostgreSQL `ActionPresetVault` &
+Causal `ServiceActionTree` Context Injection (Zero-Secret Leakage), and Intent Compilation.
 """
 
 from __future__ import annotations
@@ -7,13 +8,18 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from phonefarm.ai.experience import LlmExperienceStore
+from phonefarm.ai.skills import LlmSkillSpec, LlmSkillsRegistry
+from phonefarm.domain.action_presets import ActionPresetVault
 from phonefarm.domain.entity_vault import EntityVaultDB, normalize_service_domain
 from phonefarm.domain.service_blocks import PipelineBlock, ServiceRegistry
+
+if TYPE_CHECKING:
+    from phonefarm.engine.service_map import ServiceMapStore
 
 ScenarioArchitectMode = Literal["create", "refine", "recreate"]
 
@@ -27,6 +33,19 @@ _COUNT_BEFORE_NOUN_RE = re.compile(
     re.IGNORECASE,
 )
 _GENERIC_NUMBER_RE = re.compile(r"\b(\d{1,4})\b")
+
+
+def _scrub_secret_params(raw_params: dict[str, Any]) -> dict[str, Any]:
+    cleaned: dict[str, Any] = {}
+    for k, v in raw_params.items():
+        low_k = str(k).lower()
+        if any(s in low_k for s in ("pass", "secret", "token", "pwd")):
+            cleaned[k] = ""
+        elif isinstance(v, dict):
+            cleaned[k] = _scrub_secret_params(v)
+        else:
+            cleaned[k] = v
+    return cleaned
 
 
 class KnowledgeParameterDto(BaseModel):
@@ -72,18 +91,21 @@ class GoldenRecipeSpec(BaseModel):
 
 
 class SystemKnowledgeSnapshot(BaseModel):
-    """Complete inspectable snapshot of PhoneFarm's LLM Scenario Knowledge Base."""
+    """Complete inspectable snapshot of PhoneFarm's v3.0 LLM Scenario Knowledge Base."""
 
     model_config = ConfigDict(extra="forbid")
 
-    knowledge_version: str = "2.0"
+    knowledge_version: str = "3.0"
     platform_mission_ru: str
     safety_invariants: list[str]
     composition_rules: list[str]
     control_block_kinds: list[str]
     supported_surfaces: list[str]
+    llm_skills: list[LlmSkillSpec] = Field(default_factory=list)
     saved_account_domains: list[str] = Field(default_factory=list)
     learned_experience_domains: list[str] = Field(default_factory=list)
+    saved_action_presets: list[dict[str, Any]] = Field(default_factory=list)
+    mapped_service_trees: list[dict[str, Any]] = Field(default_factory=list)
     available_apks: list[str] = Field(default_factory=list)
     service_modules: list[ServiceModuleKnowledgeDto] = Field(default_factory=list)
     golden_recipes: list[GoldenRecipeSpec] = Field(default_factory=list)
@@ -127,8 +149,9 @@ def _build_golden_recipes() -> list[GoldenRecipeSpec]:
                 "и оставить комментарий"
             ),
             explanation_ru=(
-                "Блок 1 выполняет универсальную регистрацию без привязки к CMS (с записью в "
-                "PostgreSQL EntityVaultDB); Блоки 2 и 3 используют platform_or_url='current'."
+                "Блок 1 выполняет универсальную регистрацию без привязки к CMS (с обходом "
+                "мобильного бургер-меню ☰, Дерева Действий и записью в PostgreSQL EntityVaultDB); "
+                "Блоки 2 и 3 используют platform_or_url='current'."
             ),
             blocks=[
                 PipelineBlock(
@@ -277,9 +300,16 @@ _SAFETY_INVARIANTS: list[str] = [
 
 _COMPOSITION_RULES: list[str] = [
     (
-        "Universal Auth Rule: For ANY website registration or login (regardless of CMS, SPA, "
-        "WordPress, forum, or custom form), prefer `universal_web_auth` (`universal_register`, "
-        "`universal_login`, or `universal_auth_auto`)."
+        "Universal Auth & Burger Menu Rule: For ANY website registration or login (including "
+        "mobile sites like `nordelvpn.com` where `Sign in` / `Create account` are locked behind "
+        "closed burger menu `☰`), prefer `universal_web_auth` (`universal_register`, "
+        "`universal_login`, or `universal_auth_auto`) with `ai_enabled: true`."
+    ),
+    (
+        "Causal Action Tree & 2-Phase Map Rule: Runtime automatically executes `recon_first_run` "
+        "on a new domain (recording screen snapshots and building `ServiceActionTree` in "
+        "PostgreSQL) and `fast_mapped_run` on all subsequent runs (`postgres_context."
+        "mapped_service_domains`)."
     ),
     (
         "Configurable Action Object Rule: For likes (ON/OFF), subscriptions (ON/OFF), watching "
@@ -297,9 +327,10 @@ _COMPOSITION_RULES: list[str] = [
         "`like_each: 'on'|'off'`) or `explore_site_pages` (`pages_count: 'N'`)."
     ),
     (
-        "PostgreSQL Context Rule: Check `postgres_context.saved_account_domains`. When a user "
-        "says 'зайди на сайт X' and X is in `saved_account_domains` (or needs auto auth), use "
-        "`universal_web_auth.universal_auth_auto` with `session_policy: 'skip_if_active'`."
+        "PostgreSQL Context Rule: Check `postgres_context.saved_account_domains`, "
+        "`saved_preset_domains`, and `mapped_service_domains`. When a site is already in "
+        "`saved_account_domains`, use `universal_web_auth.universal_auth_auto` with "
+        "`session_policy: 'skip_if_active'`."
     ),
     (
         "Dialogue Mode Rule (`create` / `refine` / `recreate`): In `refine` mode, preserve "
@@ -310,7 +341,7 @@ _COMPOSITION_RULES: list[str] = [
 
 
 class PhoneFarmKnowledgeBase:
-    """Central knowledge engine feeding system rules & PostgreSQL metadata into LLM."""
+    """Central v3.0 knowledge engine feeding `LLM Skills` & PostgreSQL maps/presets into LLM."""
 
     def __init__(
         self,
@@ -318,17 +349,26 @@ class PhoneFarmKnowledgeBase:
         registry: ServiceRegistry,
         entity_vault: EntityVaultDB | None = None,
         experience_store: LlmExperienceStore | None = None,
+        preset_vault: ActionPresetVault | None = None,
+        service_map_store: ServiceMapStore | None = None,
+        skills_registry: LlmSkillsRegistry | None = None,
         apps_dir: Path | None = None,
     ) -> None:
         self._registry = registry
         self._entity_vault = entity_vault
         self._experience_store = experience_store
+        self._preset_vault = preset_vault
+        self._service_map_store = service_map_store
+        self._skills = skills_registry or LlmSkillsRegistry.load_default()
         self._apps_dir = apps_dir
+
+    @property
+    def skills_registry(self) -> LlmSkillsRegistry:
+        return self._skills
 
     def _list_saved_account_domains(self, device_id: str = "*") -> list[str]:
         if self._entity_vault is None:
             return []
-        # Uses `list_credentials` which returns ONLY masked public DTOs (zero plaintext secrets)
         dtos = self._entity_vault.list_credentials(device_id=device_id)
         return sorted({d.service_domain for d in dtos if d.service_domain})
 
@@ -339,6 +379,32 @@ class PhoneFarmKnowledgeBase:
         return sorted(
             dom for dom, st in summary.by_domain.items() if st.successes > 0 or st.failures > 0
         )
+
+    def _list_saved_action_presets(self) -> list[dict[str, Any]]:
+        if self._preset_vault is None:
+            return []
+        items = self._preset_vault.list_presets(verified_only=True)[:20]
+        return [
+            {
+                "preset_key": it.preset_key,
+                "scope": it.scope,
+                "service_domain": it.service_domain,
+                "kind": it.kind,
+                "intent": it.intent,
+                "title_ru": it.title_ru,
+                "requires_capability": it.preset.requires_capability,
+                "unlocks_capabilities": it.preset.unlocks_capabilities,
+                "params": _scrub_secret_params(it.preset.params),
+                "success_count": it.success_count,
+            }
+            for it in items
+        ]
+
+    def _list_mapped_service_trees(self) -> list[dict[str, Any]]:
+        if self._service_map_store is None:
+            return []
+        summaries = self._service_map_store.list_domain_summaries()[:15]
+        return [s.model_dump(mode="json") for s in summaries]
 
     def _list_apks(self) -> list[str]:
         if self._apps_dir is None or not self._apps_dir.is_dir():
@@ -381,10 +447,10 @@ class PhoneFarmKnowledgeBase:
             )
 
         return SystemKnowledgeSnapshot(
-            knowledge_version="2.0",
+            knowledge_version="3.0",
             platform_mission_ru=(
-                "Универсальная платформа и Hands-Free AI-помощник доступности для выполнения "
-                "любых человеческих сценариев на смартфоне (PFDP/1.0 + Gboard + PostgreSQL 17)."
+                "Универсальная платформа и Hands-Free AI-помощник доступности v3.0 с пошаговой "
+                "перепроверкой слепков экрана, JSON-пресетами и Деревом Действий в PostgreSQL 17."
             ),
             safety_invariants=list(_SAFETY_INVARIANTS),
             composition_rules=list(_COMPOSITION_RULES),
@@ -401,8 +467,11 @@ class PhoneFarmKnowledgeBase:
                 "https://<any-domain>",
                 "current",
             ],
+            llm_skills=self._skills.list_skills(),
             saved_account_domains=self._list_saved_account_domains(device_id=device_id),
             learned_experience_domains=self._list_learned_domains(),
+            saved_action_presets=self._list_saved_action_presets(),
+            mapped_service_trees=self._list_mapped_service_trees(),
             available_apks=self._list_apks(),
             service_modules=modules,
             golden_recipes=_build_golden_recipes(),
@@ -418,11 +487,16 @@ class PhoneFarmKnowledgeBase:
         device_id: str = "*",
         base_preset_payload: dict[str, Any] | None = None,
     ) -> tuple[str, str]:
-        """Build `(system_prompt, user_prompt_json)` grounded in the full Knowledge Base."""
+        """Build `(system_prompt, user_prompt_json)` grounded in Knowledge Base v3.0 & Skills."""
         snap = self.snapshot(device_id=device_id)
 
         all_rules = [*snap.safety_invariants, *snap.composition_rules]
         rules_block = "\n".join(f"- {r}" for r in all_rules)
+        skills_block = self._skills.render_prompt_section("scenario_architect")
+        learned_pg_memory = {
+            "saved_action_presets": snap.saved_action_presets[:12],
+            "mapped_service_trees": snap.mapped_service_trees[:10],
+        }
         recipes_compact = [
             {
                 "title_ru": rec.title_ru,
@@ -443,11 +517,14 @@ class PhoneFarmKnowledgeBase:
         ]
 
         system_prompt = (
-            "You are PhoneFarm Conversational Scenario Architect v2.0 (Hands-Free Accessibility "
+            "You are PhoneFarm Conversational Scenario Architect v3.0 (Hands-Free Accessibility "
             "AI Assistant). Your job is to create, refine, or recreate executable mobile "
             "automation pipelines (`PipelineBlock[]`) on the fly from Russian user prompts.\n\n"
+            f"{skills_block}\n\n"
             "=== MANDATORY SYSTEM KNOWLEDGE (`LoopGateStep` & `current` tab) ===\n"
             f"{rules_block}\n\n"
+            "=== POSTGRESQL LEARNED ACTION PRESETS & CAUSAL SERVICE TREES ===\n"
+            f"{json.dumps(learned_pg_memory, ensure_ascii=False)}\n\n"
             "=== GOLDEN FEW-SHOT RECIPES ===\n"
             f"{json.dumps(recipes_compact, ensure_ascii=False)}\n\n"
             "Respond STRICTLY with a single valid JSON object matching this exact schema:\n"
@@ -486,6 +563,21 @@ class PhoneFarmKnowledgeBase:
                 }
             )
 
+        saved_preset_domains = sorted(
+            {
+                str(p["service_domain"])
+                for p in snap.saved_action_presets
+                if p.get("service_domain") and p.get("service_domain") != "*"
+            }
+        )
+        mapped_service_domains = sorted(
+            {
+                str(m["service_domain"])
+                for m in snap.mapped_service_trees
+                if m.get("service_domain")
+            }
+        )
+
         user_payload: dict[str, Any] = {
             "mode": mode,
             "user_prompt": user_prompt.strip(),
@@ -493,6 +585,8 @@ class PhoneFarmKnowledgeBase:
                 "device_id": device_id,
                 "saved_account_domains": snap.saved_account_domains,
                 "learned_experience_domains": snap.learned_experience_domains,
+                "saved_preset_domains": saved_preset_domains,
+                "mapped_service_domains": mapped_service_domains,
                 "available_apks": snap.available_apks,
             },
             "available_services": [m.model_dump() for m in snap.service_modules],
@@ -527,9 +621,8 @@ class PhoneFarmKnowledgeBase:
                 w in low
                 for w in ("выключи", "убери лайк", "без лайк", "не лайка", "отключи", "= off")
             )
-            wants_on = (
-                not wants_off
-                and any(w in low for w in ("включи лайк", "пролайка", "ставь лайк", "= on"))
+            wants_on = not wants_off and any(
+                w in low for w in ("включи лайк", "пролайка", "ставь лайк", "= on")
             )
             url_match = _URL_OR_DOMAIN_RE.search(prompt)
             quoted = _QUOTED_TEXT_RE.findall(prompt)
@@ -870,7 +963,6 @@ class PhoneFarmKnowledgeBase:
             changes_create.append("Переход в системные Настройки Android (Battery)")
 
         if not blocks:
-            # Default fallback: Google Search for the prompt
             q_def = prompt[:80] or "PhoneFarm автоматизация"
             blocks.append(
                 PipelineBlock(
@@ -893,5 +985,5 @@ class PhoneFarmKnowledgeBase:
                 else f"Сценарий AI-помощника ({len(blocks)} мод.)"
             )
         )
-        summary = "Собрано по Базе Знаний PhoneFarm: " + " -> ".join(changes_create) + "."
+        summary = "Собрано по Базе Знаний PhoneFarm v3.0: " + " -> ".join(changes_create) + "."
         return title, summary, blocks, changes_create

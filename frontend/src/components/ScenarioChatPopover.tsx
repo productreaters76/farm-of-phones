@@ -4,6 +4,8 @@ import type {
   PipelineBlock,
   ScenarioChatMessageDto,
   ScenarioPresetSpec,
+  ServiceMapSummaryDto,
+  StoredActionPresetDto,
 } from "../types/protocol";
 
 export interface ScenarioChatSubmitOptions {
@@ -16,6 +18,9 @@ export interface ScenarioChatSubmitOptions {
 interface Props {
   aiModel: string;
   presets: ScenarioPresetSpec[];
+  actionPresets?: StoredActionPresetDto[];
+  serviceMaps?: ServiceMapSummaryDto[];
+  onApplyActionPreset?: (preset: StoredActionPresetDto) => void;
   sessionId: string | null;
   messages: ScenarioChatMessageDto[];
   mode: ChatRequestedMode;
@@ -62,6 +67,9 @@ const MODE_LABELS_RU: Record<string, string> = {
 export const ScenarioChatPopover: React.FC<Props> = ({
   aiModel,
   presets,
+  actionPresets = [],
+  serviceMaps = [],
+  onApplyActionPreset,
   sessionId,
   messages,
   mode,
@@ -115,8 +123,7 @@ export const ScenarioChatPopover: React.FC<Props> = ({
             💬 Чат-архитектор сценариев ({aiModel || "grok-4.7"})
           </strong>
           <div className="popover-sub">
-            Создавайте сценарии на основе Базы Знаний, уточняйте шаги в диалоге
-            или пересоздавайте и запускайте налету
+            База Знаний v3.0 · 6 LLM Skills · JSON-пресеты и Деревья Действий PostgreSQL
             {sessionId ? ` · сессия ${sessionId.slice(0, 12)}` : ""}
           </div>
         </div>
@@ -183,6 +190,71 @@ export const ScenarioChatPopover: React.FC<Props> = ({
             </button>
           ))}
         </div>
+
+        {(serviceMaps.length > 0 || actionPresets.length > 0) && (
+          <div
+            className="pg-presets-and-trees-box"
+            data-testid="pg-presets-and-trees-panel"
+          >
+            {serviceMaps.length > 0 && (
+              <div className="pg-maps-row">
+                <div className="popover-sub">
+                  🌳 <strong>Изученные Деревья Действий (PostgreSQL):</strong>
+                </div>
+                <div className="scenario-chat-quick-strip">
+                  {serviceMaps.slice(0, 5).map((sm) => (
+                    <button
+                      key={sm.service_domain}
+                      type="button"
+                      className="chat-quick-chip"
+                      onClick={() => {
+                        setSelectedPresetId(null);
+                        setPrompt(
+                          `Зайди на сайт https://${sm.service_domain}, выполни вход или регистрацию по сохранённому Дереву Действий и обойди страницы кабинета`
+                        );
+                      }}
+                      title={`Слепков: ${sm.snapshots_count}, переходов дерева: ${sm.edges_count}`}
+                    >
+                      {sm.execution_mode_ready === "fast_mapped_run" ? "⚡" : "🔍"}{" "}
+                      {sm.service_domain} ({sm.snapshots_count} слепк. / {sm.edges_count} связ.)
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {actionPresets.length > 0 && (
+              <div className="pg-presets-row">
+                <div className="popover-sub">
+                  🧩 <strong>Выученные JSON-пресеты действий (PostgreSQL):</strong>
+                </div>
+                <div className="scenario-chat-quick-strip">
+                  {actionPresets.slice(0, 6).map((ap) => (
+                    <button
+                      key={ap.preset_key}
+                      type="button"
+                      data-testid={`apply-pg-preset-btn-${ap.preset_key}`}
+                      className="chat-quick-chip"
+                      onClick={() => {
+                        if (onApplyActionPreset) {
+                          onApplyActionPreset(ap);
+                        } else {
+                          setPrompt((cur) =>
+                            cur ? `${cur} + ${ap.title_ru}` : ap.title_ru
+                          );
+                        }
+                      }}
+                      title={`Добавить JSON-пресет «${ap.title_ru}» (${ap.kind}, проверок: ${ap.success_count})`}
+                    >
+                      + {ap.title_ru}{" "}
+                      {ap.success_count > 0 ? `(✓${ap.success_count})` : ""}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {presets.length > 0 && messages.length === 0 && (
           <div className="ai-presets-grid">

@@ -16,6 +16,7 @@ import type { ScenarioChatSubmitOptions } from "./components/ScenarioChatPopover
 import { ScenarioFlowCanvas } from "./components/ScenarioFlowCanvas";
 import { SettingsModal, type SettingsTabId } from "./components/SettingsModal";
 import {
+  buildCanvasBlockFromActionPreset,
   buildCanvasBlockFromInspectedTarget,
   buildYamlStepFromInspectedTarget,
   decodePfvfFrame,
@@ -47,8 +48,10 @@ import {
   type ScenarioIncidentDto,
   type ScenarioPresetSpec,
   type ScenarioSummary,
+  type ServiceMapSummaryDto,
   type ServiceSpec,
   type StepTransitionRecord,
+  type StoredActionPresetDto,
   type TouchPoint,
   type UiBounds,
   type UiNodeDto,
@@ -121,6 +124,8 @@ export const App: React.FC = () => {
   const [apps, setApps] = useState<ApkFileItem[]>([]);
   const [services, setServices] = useState<ServiceSpec[]>([]);
   const [presets, setPresets] = useState<ScenarioPresetSpec[]>([]);
+  const [actionPresets, setActionPresets] = useState<StoredActionPresetDto[]>([]);
+  const [serviceMaps, setServiceMaps] = useState<ServiceMapSummaryDto[]>([]);
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>("");
   const [rawScenarioText, setRawScenarioText] = useState<string>("");
@@ -217,6 +222,25 @@ export const App: React.FC = () => {
       ]);
       if (Array.isArray(entList)) setEntities(entList);
       if (Array.isArray(credList)) setEntityCredentials(credList);
+    } catch {
+      // non-fatal
+    }
+  };
+
+  const refreshPresetsAndMaps = async () => {
+    try {
+      const [apList, smList] = await Promise.all([
+        typeof apiClient.listActionPresets === "function"
+          ? apiClient
+              .listActionPresets()
+              .catch(() => [] as StoredActionPresetDto[])
+          : Promise.resolve([] as StoredActionPresetDto[]),
+        typeof apiClient.listServiceMaps === "function"
+          ? apiClient.listServiceMaps().catch(() => [] as ServiceMapSummaryDto[])
+          : Promise.resolve([] as ServiceMapSummaryDto[]),
+      ]);
+      if (Array.isArray(apList)) setActionPresets(apList);
+      if (Array.isArray(smList)) setServiceMaps(smList);
     } catch {
       // non-fatal
     }
@@ -342,6 +366,7 @@ export const App: React.FC = () => {
         if (Array.isArray(presetList)) setPresets(presetList);
         if (isModulesSnapshot(aiSnap)) setAiModules(aiSnap);
         void refreshEntitiesAndVault();
+        void refreshPresetsAndMaps();
 
         if (Array.isArray(runsList) && runsList.length > 0) {
           const liveRuns = runsList.filter(isLiveRunState);
@@ -592,6 +617,9 @@ export const App: React.FC = () => {
                   }
                 })
                 .catch(() => {});
+              if (nextStatus === "completed") {
+                void refreshPresetsAndMaps();
+              }
             }
             void refreshIncidents();
             void refreshAiModules();
@@ -710,6 +738,14 @@ export const App: React.FC = () => {
         setErrorBanner(err instanceof Error ? err.message : String(err));
       }
     }
+  };
+
+  const handleApplyActionPreset = (presetDto: StoredActionPresetDto) => {
+    const newBlock = buildCanvasBlockFromActionPreset(
+      presetDto,
+      blocks.length + 1
+    );
+    void handleChangeBlocks([...blocks, newBlock]);
   };
 
   const handleNewChatSession = () => {
@@ -1318,7 +1354,13 @@ export const App: React.FC = () => {
         onOpenAiGenerator={() => {
           setActiveDrawer(null);
           setAddModuleOpen(false);
-          setAiGeneratorOpen((v) => !v);
+          setAiGeneratorOpen((v) => {
+            const next = !v;
+            if (next) {
+              void refreshPresetsAndMaps();
+            }
+            return next;
+          });
         }}
         onOpenSettings={() => {
           setSettingsTab("execution");
@@ -1364,6 +1406,9 @@ export const App: React.FC = () => {
         onSelectScenario={handleSelectScenario}
         services={services}
         presets={presets}
+        actionPresets={actionPresets}
+        serviceMaps={serviceMaps}
+        onApplyActionPreset={handleApplyActionPreset}
         graph={scenarioGraph}
         blocks={blocks}
         onChangeBlocks={(next) => void handleChangeBlocks(next)}
@@ -1387,7 +1432,12 @@ export const App: React.FC = () => {
         addModuleOpen={addModuleOpen}
         onSetAddModuleOpen={setAddModuleOpen}
         aiGeneratorOpen={aiGeneratorOpen}
-        onSetAiGeneratorOpen={setAiGeneratorOpen}
+        onSetAiGeneratorOpen={(nextOpen) => {
+          setAiGeneratorOpen(nextOpen);
+          if (nextOpen) {
+            void refreshPresetsAndMaps();
+          }
+        }}
         onGenerateWithAi={handleGenerateWithAi}
         chatSessionId={chatSessionId}
         chatMessages={chatMessages}

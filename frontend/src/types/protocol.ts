@@ -5,6 +5,7 @@ export const PFVF_CODEC_SVG = 0x04;
 
 export type DriverKind = "pfdp_ws" | "adb" | "virtual" | "physical";
 export type ControlTierKind = "tier1_algorithm" | "tier2_ai" | "tier3_operator";
+export type ExecutionStrategyName = "standard" | "recon_first_run" | "fast_mapped_run";
 export type PauseReasonKind =
   | "manual_pause"
   | "operator_step"
@@ -66,6 +67,54 @@ export type TransitionKind =
   | "ai_healing_jump"
   | "operator_skip"
   | "block_fault_isolated";
+
+export type AtomicPresetKind =
+  | "inspect_snapshot"
+  | "wait_page_ready"
+  | "open_navigation_drawer"
+  | "find_and_tap"
+  | "focus_and_type"
+  | "toggle_control"
+  | "scroll_and_scan"
+  | "submit_and_verify"
+  | "operator_gate";
+
+export interface AtomicActionPresetDto {
+  schema_version?: string;
+  preset_id: string;
+  kind: AtomicPresetKind;
+  intent: string;
+  title_ru: string;
+  service_domain?: string;
+  parent_preset_id?: string | null;
+  requires_capability?: string | null;
+  unlocks_capabilities?: string[];
+  params?: Record<string, unknown>;
+}
+
+export interface StoredActionPresetDto {
+  preset_key: string;
+  scope: "universal" | "domain";
+  service_domain: string;
+  intent: string;
+  kind: AtomicPresetKind;
+  title_ru: string;
+  preset: AtomicActionPresetDto;
+  success_count: number;
+  failure_count: number;
+  avg_duration_ms: number;
+  source: string;
+  updated_at_ms: number;
+}
+
+export interface ServiceMapSummaryDto {
+  service_domain: string;
+  execution_mode_ready: "recon_first_run" | "fast_mapped_run";
+  snapshots_count: number;
+  edges_count: number;
+  screen_roles: string[];
+  updated_at_ms: number;
+}
 
 export interface ActionParameterSpec {
   key: string;
@@ -455,6 +504,7 @@ export interface ScenarioDetail extends ScenarioSummary {
   raw_text: string;
   steps: Record<string, unknown>[];
   blocks?: PipelineBlock[] | null;
+  presets?: Record<string, unknown>[];
   graph?: ScenarioGraphDto;
 }
 
@@ -549,6 +599,9 @@ export interface RunState {
   scenario_id: string;
   scenario_name: string;
   status: RunStatus;
+  execution_strategy?: ExecutionStrategyName;
+  recorded_snapshots_count?: number;
+  map_drift_recoveries?: number;
   active_tier?: ControlTierKind;
   pause_reason?: PauseReasonKind | null;
   security_hint_ru?: string | null;
@@ -567,6 +620,7 @@ export interface RunState {
   transitions?: StepTransitionRecord[];
   ai_decisions?: AiDecisionRecord[];
   config_overrides?: ConfigOverrideRecord[];
+  dynamic_rebuilds?: Record<string, unknown>[];
   verification_report?: RunVerificationReport | null;
 }
 
@@ -841,5 +895,87 @@ export function buildCanvasBlockFromInspectedTarget(
     atomic_action: "human_tap",
     title: `👆 Тап: ${target.label.slice(0, 28)}`,
     params: selectorParams,
+  };
+}
+
+export function buildCanvasBlockFromActionPreset(
+  dto: StoredActionPresetDto,
+  blockNumber: number
+): PipelineBlock {
+  const suffix = Date.now().toString().slice(-3);
+  const rawParams = dto.preset.params ?? {};
+  const selectorParams: Record<string, string> = {};
+  if (typeof rawParams.resource_id === "string" && rawParams.resource_id.trim()) {
+    selectorParams.resource_id = rawParams.resource_id.trim();
+  }
+  if (typeof rawParams.target_text === "string" && rawParams.target_text.trim()) {
+    selectorParams.target_text = rawParams.target_text.trim();
+  }
+
+  if (dto.kind === "operator_gate") {
+    return {
+      block_id: `b${blockNumber}_preset_gate_${suffix}`,
+      kind: "operator_pause",
+      title: dto.title_ru,
+      params: {
+        message:
+          typeof rawParams.message === "string" && rawParams.message.trim()
+            ? rawParams.message.trim()
+            : dto.title_ru,
+      },
+    };
+  }
+
+  if (dto.kind === "focus_and_type") {
+    return {
+      block_id: `b${blockNumber}_preset_type_${suffix}`,
+      kind: "atomic_step",
+      atomic_action: "human_type",
+      title: dto.title_ru,
+      params: {
+        ...selectorParams,
+        target_text: selectorParams.target_text ?? dto.intent,
+        text: typeof rawParams.text === "string" ? rawParams.text : "PhoneFarm",
+      },
+    };
+  }
+
+  if (dto.kind === "scroll_and_scan") {
+    return {
+      block_id: `b${blockNumber}_preset_scroll_${suffix}`,
+      kind: "atomic_step",
+      atomic_action: "scroll_to_element",
+      title: dto.title_ru,
+      params: {
+        ...selectorParams,
+        target_text: selectorParams.target_text ?? dto.title_ru,
+      },
+    };
+  }
+
+  if (dto.kind === "inspect_snapshot" || dto.kind === "wait_page_ready") {
+    return {
+      block_id: `b${blockNumber}_preset_assert_${suffix}`,
+      kind: "atomic_step",
+      atomic_action: "assert_element",
+      title: dto.title_ru,
+      params: {
+        ...selectorParams,
+        target_text: selectorParams.target_text ?? "OK",
+      },
+    };
+  }
+
+  return {
+    block_id: `b${blockNumber}_preset_tap_${suffix}`,
+    kind: "atomic_step",
+    atomic_action: "human_tap",
+    title: dto.title_ru,
+    params: {
+      ...selectorParams,
+      target_text:
+        selectorParams.target_text ??
+        (dto.kind === "open_navigation_drawer" ? "☰" : dto.title_ru),
+    },
   };
 }

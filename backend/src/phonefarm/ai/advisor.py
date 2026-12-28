@@ -2,7 +2,8 @@
 Hot Runtime JSON Step Overrides (`patch_step_and_retry`), On-The-Fly Atomic JSON Preset
 Rebuilding (`rebuild_presets_for_missing_target`), Domain Guard Back-Navigation
 (`navigate_back_and_retry`), Self-Learning Experience Memory (`LlmExperienceStore`),
-Block Outcome Verification, CAPTCHA Safety Interlock Hints, and Scenario Coaching.
+Modular `LLM Skills` (`LlmSkillsRegistry`), Block Outcome Verification, CAPTCHA Safety
+Interlock Hints, and Scenario Coaching.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from phonefarm.ai.client import AiGatewayError, AiStructuredClient, HttpAiGatewayClient
 from phonefarm.ai.experience import LlmExperienceStore
 from phonefarm.ai.modules import RuntimeModuleController
+from phonefarm.ai.skills import LlmSkillsRegistry
 from phonefarm.config import CoreSettings
 from phonefarm.domain.action_presets import AtomicActionPreset, compile_presets_to_steps
 from phonefarm.domain.scenario import (
@@ -198,14 +200,20 @@ class AiSupervisorAdvisor:
         client: AiStructuredClient | None,
         module_controller: RuntimeModuleController,
         experience_store: LlmExperienceStore | None = None,
+        skills_registry: LlmSkillsRegistry | None = None,
     ) -> None:
         self._client = client
         self._modules = module_controller
         self._experience_store = experience_store
+        self._skills = skills_registry or LlmSkillsRegistry.load_default()
 
     @property
     def experience_store(self) -> LlmExperienceStore | None:
         return self._experience_store
+
+    @property
+    def skills_registry(self) -> LlmSkillsRegistry:
+        return self._skills
 
     def _record_client_success(self, latency_ms: int, operation: Any) -> None:
         self._modules.record_ai_success(
@@ -231,6 +239,7 @@ class AiSupervisorAdvisor:
         *,
         client: AiStructuredClient | None = None,
         experience_store: LlmExperienceStore | None = None,
+        skills_registry: LlmSkillsRegistry | None = None,
     ) -> AiSupervisorAdvisor:
         resolved_client: AiStructuredClient | None = client or (
             HttpAiGatewayClient.from_settings(settings) if module_controller.ai_configured else None
@@ -239,6 +248,7 @@ class AiSupervisorAdvisor:
             client=resolved_client,
             module_controller=module_controller,
             experience_store=experience_store,
+            skills_registry=skills_registry,
         )
 
     async def rebuild_presets_for_missing_target(
@@ -268,16 +278,12 @@ class AiSupervisorAdvisor:
                 reason_ru="На экране активна проверка безопасности (CAPTCHA / 2FA).",
             )
 
+        skills_section = self._skills.render_prompt_section("precheck_rebuilder")
         system_prompt = (
-            "You are PhoneFarm Autonomous Screen Pre-Check & Causal Action Tree Controller. "
+            "You are PhoneFarm Autonomous Screen Pre-Check & Causal Action Tree Controller.\n"
+            f"{skills_section}\n\n"
             "Before executing `step_id`, the target form or button is NOT visible on the current "
             "mobile snapshot. Inspect `visible_elements` and `current_url_bar`. "
-            "CAUSAL ACTION TREE RULE: On mobile websites (e.g., nordelvpn.com), `Sign in` and "
-            "`Create account` are often hidden inside a closed burger menu (`☰`, "
-            "`Open navigation`, `menu-toggle`). You CANNOT tap `Create account` or type into "
-            "registration/login inputs until you FIRST execute `open_navigation_drawer` (`☰`) "
-            "to unlock the hidden menu, and THEN execute `find_and_tap` on the revealed CTA! "
-            "SAFETY RULE: NEVER propose presets targeting CAPTCHA, Turnstile, hCaptcha, or 2FA. "
             "Allowed preset `kind` values: `open_navigation_drawer`, `find_and_tap`, "
             "`scroll_and_scan`, `wait_page_ready`, `operator_gate`. "
             "Respond ONLY with JSON:\n"
@@ -307,6 +313,11 @@ class AiSupervisorAdvisor:
             "visible_elements": visible_elements[:45],
             "known_domain_presets": (known_domain_presets or [])[:6],
         }
+        if self._experience_store is not None and service_domain:
+            payload["experience_memory"] = self._experience_store.build_prompt_memory(
+                service_domain,
+                _extract_step_suffix_from_id(step_id),
+            )
         frame_for_ai = pfvf_frame if self._modules.ai_vision_enabled else None
 
         t0 = time.monotonic()
@@ -340,7 +351,6 @@ class AiSupervisorAdvisor:
                 continue
             try:
                 preset = AtomicActionPreset.model_validate(item)
-                # Verify compilation & CAPTCHA safety interlock
                 compile_presets_to_steps([preset])
                 validated.append(preset)
             except Exception:
@@ -715,8 +725,10 @@ class AiSupervisorAdvisor:
         domain_for_mem = incident.service_domain or current_url
 
         valid_jumps = set(allowed_step_ids or []) | {COMPLETE_STEP_ID}
+        skills_section = self._skills.render_prompt_section("supervisor_advisor")
         system_prompt = (
-            "You are PhoneFarm Closed-Loop Feedback Controller (Tier-2 AI Supervisor). "
+            "You are PhoneFarm Closed-Loop Feedback Controller (Tier-2 AI Supervisor).\n"
+            f"{skills_section}\n\n"
             "Analyze why the mobile UI step failed against visible_elements. "
             "NEVER attempt to click, solve, or bypass CAPTCHA, anti-bot widgets, or 2FA — "
             "return `escalate_human` immediately if an unsolved security gate is present. "
@@ -731,9 +743,6 @@ class AiSupervisorAdvisor:
             "page and a burger menu button (`☰`, `Open navigation`, `menu-toggle`) is visible, "
             'choose `tap_element_and_retry` with `target_text: "☰"` (or `Open navigation`) to '
             "reveal the hidden navigation drawer first! "
-            "SELF-LEARNING MEMORY RULE: Check `experience_memory` if provided. Reuse proven "
-            "patterns from `verified_successes` when matching visible elements, and NEVER "
-            "propose any selector listed in `forbidden_failures`. "
             "If still on the target `service_domain` and the target input/button has a different "
             "selector (`resource_id`, `text`, `text_contains`, `content_desc`), prefer "
             "`patch_step_and_retry` with `patched_selector` so the step JSON is hot-patched "

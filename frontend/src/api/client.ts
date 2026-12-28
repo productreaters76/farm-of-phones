@@ -25,7 +25,9 @@ import type {
   ScenarioIncidentDto,
   ScenarioPresetSpec,
   ScenarioSummary,
+  ServiceMapSummaryDto,
   ServiceSpec,
+  StoredActionPresetDto,
   UpdateModulesPayload,
   UpsertEntityCredentialPayload,
 } from "../types/protocol";
@@ -156,6 +158,15 @@ export const apiClient = {
   listServices: () => requestJson<ServiceSpec[]>("/api/services"),
 
   listBlockPresets: () => requestJson<ScenarioPresetSpec[]>("/api/blocks/presets"),
+
+  listActionPresets: (domain?: string) =>
+    requestJson<StoredActionPresetDto[]>(
+      domain
+        ? `/api/presets?domain=${encodeURIComponent(domain)}&verified_only=true`
+        : "/api/presets?verified_only=true"
+    ),
+
+  listServiceMaps: () => requestJson<ServiceMapSummaryDto[]>("/api/service-maps"),
 
   compileBlocks: (req: BlockCompileRequest) =>
     requestJson<ScenarioDetail>("/api/blocks/compile", {

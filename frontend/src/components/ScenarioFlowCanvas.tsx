@@ -16,9 +16,11 @@ import type {
   ScenarioPresetSpec,
   ScenarioSummary,
   ServiceActionSpec,
+  ServiceMapSummaryDto,
   ServiceSpec,
   SessionPolicyKind,
   StepTransitionRecord,
+  StoredActionPresetDto,
 } from "../types/protocol";
 import {
   computeScenarioGraphLayout,
@@ -70,6 +72,9 @@ interface Props {
   onSelectScenario: (id: string) => void;
   services: ServiceSpec[];
   presets: ScenarioPresetSpec[];
+  actionPresets?: StoredActionPresetDto[];
+  serviceMaps?: ServiceMapSummaryDto[];
+  onApplyActionPreset?: (preset: StoredActionPresetDto) => void;
   graph: ScenarioGraphDto;
   blocks: PipelineBlock[];
   onChangeBlocks: (nextBlocks: PipelineBlock[]) => void;
@@ -140,6 +145,9 @@ export const ScenarioFlowCanvas: React.FC<Props> = ({
   onSelectScenario,
   services,
   presets,
+  actionPresets = [],
+  serviceMaps = [],
+  onApplyActionPreset,
   graph,
   blocks,
   onChangeBlocks,
@@ -2012,6 +2020,12 @@ export const ScenarioFlowCanvas: React.FC<Props> = ({
           <ScenarioChatPopover
             aiModel={aiModules?.ai_model ?? "grok-4.7"}
             presets={presets}
+            actionPresets={actionPresets}
+            serviceMaps={serviceMaps}
+            onApplyActionPreset={(presetDto) => {
+              markCanvasIdleOnEdit();
+              onApplyActionPreset?.(presetDto);
+            }}
             sessionId={chatSessionId}
             messages={chatMessages}
             mode={chatMode}
@@ -2116,6 +2130,25 @@ export const ScenarioFlowCanvas: React.FC<Props> = ({
                       )} / ${activeRun.total_steps}`}
               </span>
             )}
+
+            {activeRun &&
+              !isVisuallyReset &&
+              activeRun.execution_strategy &&
+              activeRun.execution_strategy !== "standard" && (
+                <span
+                  data-testid="run-execution-strategy-badge"
+                  className="meta-badge"
+                  title="Двухфазный режим: 1-й прогон изучает слепки и строит Дерево Действий в PostgreSQL, со 2-го прогона идёт быстро по карте"
+                >
+                  {activeRun.execution_strategy === "fast_mapped_run"
+                    ? "⚡ Быстро по Дереву Действий PostgreSQL"
+                    : `🔍 1-й прогон: изучение слепков${
+                        activeRun.recorded_snapshots_count
+                          ? ` (${activeRun.recorded_snapshots_count})`
+                          : ""
+                      }`}
+                </span>
+              )}
           </div>
 
           <div className="dock-tools-group">

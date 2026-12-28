@@ -20,6 +20,7 @@
 - [25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md](../artifacts/25_SYSTEM_KNOWLEDGE_BASE_FOR_LLM_SCENARIOS.md)
 - [26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md](../artifacts/26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md)
 - [27_UBUNTU_STAND_V2_DEPLOY_AND_STEP_BY_STEP_GUIDE.md](../artifacts/27_UBUNTU_STAND_V2_DEPLOY_AND_STEP_BY_STEP_GUIDE.md)
+- [28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md](../artifacts/28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md)
 
 
 ---
@@ -37,11 +38,11 @@
 - **Приёмка.** Оператор проходит виджет вручную и возобновляет сценарий через офисный Веб-дашборд `http://10.10.31.244:8765`. Сценарий отправляет форму и фиксирует `Verification Success`.
 - **Повторный запуск.** Повторное использование штатной сессии (`skip_if_active`) проверяется на аккаунте сервиса с авторизацией после раскатки на стенд Ubuntu.
 
-### P3. Усилить AI в исполнении сценариев — в работе
+### P3. Усилить AI в исполнении сценариев — в работе (локально `v3.0` завершено на 100%, ожидает раскатки на стенд Ubuntu)
 
 - **Анализ кадров и решения.** В живых прогонах подтверждены анализ кадра PFVF и дерева UI, советник и выбор ветки из переходов сценария. Для шагов с AI предусмотрена резервная ветка при недоступности модели. [Отчёт Track 03](../artifacts/13_HYBRID_FSM_AI_SUPERVISOR_REPORT.md) · [Отчёт Track 06.B](../artifacts/19_STUDIO_STABILIZATION_AND_HIGH_FPS_STREAM_REPORT.md)
 - **Помощь при CAPTCHA.** Детекция активного виджета и передача управления оператору покрыты локальными проверками. Сквозная приёмка с человеком входит в P2. [Тесты Track 07](../backend/tests/test_track07_json_blocks_3tier_and_correctness.py)
-- **Саморемонт, самообучение LLM, телеметрия лимитов и мониторинг.** Реализованы и запушены контур `Domain Guard САР` ([Track 07.C](./tracks/track_07c_domain_guard_cls_and_ad_hijack_20261227/plan.md)), честная сводка САР и телеметрия квот LLM ([Track 07.D](./tracks/track_07d_google_auth_sar_report_and_llm_telemetry_20261227/plan.md)), постоянная база самообучения LLM (`LlmExperienceStore` + `MonotonicImprovementRatchet` + `Loop Guard` + `verify_text_applied` — [Track 07.E](./tracks/track_07e_sar_self_healing_persistence_and_loop_guard_20261227/plan.md)) и параллельная 10-итерационная калибровка онбординга 3 сервисов (`Google + Яндекс ID + Proton`) с живой `grok-4.7` ([Track 09](./tracks/track_09_parallel_3service_onboarding_and_self_learning_20261227/plan.md)).
+- **Саморемонт, пошаговая LLM-перепроверка слепков экрана, Дерево Действий в PostgreSQL и `LLM Skills` (`v3.0`).** Реализованы и запушены контур `Domain Guard САР` ([Track 07.C](./tracks/track_07c_domain_guard_cls_and_ad_hijack_20261227/plan.md)), честная сводка САР и телеметрия квот LLM ([Track 07.D](./tracks/track_07d_google_auth_sar_report_and_llm_telemetry_20261227/plan.md)), постоянная база самообучения LLM (`LlmExperienceStore` + `MonotonicImprovementRatchet` — [Track 07.E](./tracks/track_07e_sar_self_healing_persistence_and_loop_guard_20261227/plan.md)), параллельная 10-итерационная калибровка онбординга ([Track 09](./tracks/track_09_parallel_3service_onboarding_and_self_learning_20261227/plan.md)), а также полный контур `v3.0` (`Track 18..21`: атомарные JSON-пресеты `ActionPresetVault`, `LiveStepPreCheckGuard` + `DynamicScenarioRebuilder`, причинно-следственное `ServiceActionTree` `recon_first_run -> fast_mapped_run` и 6 модульных `LLM Skills` в `PhoneFarmKnowledgeBase v3.0` — [Отчёт 28](../artifacts/28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md)).
 
 ---
 
@@ -189,9 +190,9 @@
 - **Спецификация и план:** [spec.md](./tracks/track_19_live_step_precheck_and_dynamic_rebuilder_20261228/spec.md) | [plan.md](./tracks/track_19_live_step_precheck_and_dynamic_rebuilder_20261228/plan.md)
 
 ### [x] Трек 20 (`Задача 3/4`): `track_20_continuous_snapshots_and_service_action_map_20261228` — Постоянные слепки фреймов/UI, причинно-следственное Дерево Действий Сервиса (`ServiceActionTree`) и двухфазная Карта Навигации в PostgreSQL (`1-й прогон: глубокое изучение -> 2-й и следующие: быстрый проход по дереву/карте`)
-- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (ServiceMapStore PG + ServiceActionTree + recon_first_run -> fast_mapped_run + /api/service-maps, 2026-12-28)`
+- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (a92285b, ServiceMapStore PG + ServiceActionTree + recon_first_run -> fast_mapped_run + /api/service-maps, 2026-12-28)`
 - **Спецификация и план:** [spec.md](./tracks/track_20_continuous_snapshots_and_service_action_map_20261228/spec.md) | [plan.md](./tracks/track_20_continuous_snapshots_and_service_action_map_20261228/plan.md)
 
-### [ ] Трек 21 (`Задача 4/4`): `track_21_llm_skills_self_learning_kb_and_studio_presets_20261228` — База Знаний самообучения LLM v3.0, библиотека модульных `LLM Skills` (включая обход Дерева Действий), боевые системные промпты и UI библиотеки JSON-пресетов / Дерева Действий в студии
-- **Статус:** `УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — В РАБОТЕ`
-- **Спецификация и план:** [spec.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/spec.md) | [plan.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/plan.md)
+### [x] Трек 21 (`Задача 4/4`): `track_21_llm_skills_self_learning_kb_and_studio_presets_20261228` — База Знаний самообучения LLM v3.0, библиотека модульных `LLM Skills` (включая обход Дерева Действий), боевые системные промпты и UI библиотеки JSON-пресетов / Дерева Действий в студии
+- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (LlmSkillsRegistry 6 Skills + PhoneFarmKnowledgeBase v3.0 + 10-iter calibration + Studio UI пресетов/карт PG + отчёт 28, 2026-12-28)`
+- **Спецификация, план и сводный отчёт:** [spec.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/spec.md) | [plan.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/plan.md) | [28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md](../artifacts/28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md)

@@ -13,6 +13,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+
 from phonefarm.ai.experience import LlmExperienceStore
 from phonefarm.ai.knowledge_base import PhoneFarmKnowledgeBase
 from phonefarm.api.app import create_app
@@ -77,7 +78,7 @@ def test_knowledge_base_snapshot_and_prompts_contain_full_architecture_with_zero
     )
     snap = kb.snapshot(device_id="67031JEA321773")
 
-    assert snap.knowledge_version.startswith("2.")
+    assert snap.knowledge_version.startswith(("2.", "3."))
     service_ids = {m.service_id for m in snap.service_modules}
     assert {"universal_web_auth", "universal_interaction", "google_search"} <= service_ids
     assert len(snap.safety_invariants) >= 4
@@ -219,5 +220,5 @@ def test_knowledge_base_artifact_exists_and_rest_endpoint_serves_snapshot(
         resp = client.get("/api/ai/knowledge-base")
         assert resp.status_code == 200
         payload = resp.json()
-        assert payload["knowledge_version"].startswith("2.")
+        assert payload["knowledge_version"].startswith(("2.", "3."))
         assert len(payload["golden_recipes"]) >= 4

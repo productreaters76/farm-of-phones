@@ -49,6 +49,7 @@ from phonefarm.ai.scenario_generator import (
     AiScenarioGenerator,
     ScenarioPresetSpec,
 )
+from phonefarm.ai.skills import LlmSkillsRegistry
 from phonefarm.ai.telemetry import (
     GatewayQuotaProbeResult,
     LlmTelemetryStore,
@@ -475,12 +476,14 @@ def create_app(
     active_service_map_store = service_map_store or ServiceMapStore(
         dsn=effective_pg_dsn or None,
     )
+    active_skills_registry = LlmSkillsRegistry.load_default()
 
     coach_supervisor = AiSupervisorAdvisor.from_settings(
         active_settings,
         active_module_controller,
         client=ai_generator_client,
         experience_store=active_experience_store,
+        skills_registry=active_skills_registry,
     )
     active_incident_advisor: IncidentAdvisor = incident_advisor or coach_supervisor
     active_precheck_guard = precheck_guard or LiveStepPreCheckGuard(
@@ -521,6 +524,9 @@ def create_app(
         registry=service_registry,
         entity_vault=active_entity_vault,
         experience_store=active_experience_store,
+        preset_vault=active_preset_vault,
+        service_map_store=active_service_map_store,
+        skills_registry=active_skills_registry,
         apps_dir=active_apps_dir,
     )
     scenario_generator = AiScenarioGenerator.from_settings(
@@ -547,9 +553,10 @@ def create_app(
 
     app = FastAPI(
         title="PhoneFarm Orchestrator Core",
-        version="0.9.0",
+        version="0.10.0",
         description=(
-            "Closed-Loop Adaptive Control Platform (PFDP/1.0, PostgreSQL 17, Make Studio, DSL v1.5)"
+            "Closed-Loop Adaptive Control Platform v3.0 (PFDP/1.0, PostgreSQL 17, "
+            "LLM Skills, Causal ServiceActionTree, Make Studio, DSL v1.5)"
         ),
         lifespan=lifespan,
     )
@@ -607,6 +614,7 @@ def create_app(
     app.state.experience_store = active_experience_store
     app.state.preset_vault = active_preset_vault
     app.state.service_map_store = active_service_map_store
+    app.state.skills_registry = active_skills_registry
     app.state.precheck_guard = active_precheck_guard
     app.state.json_block_catalog = json_block_catalog
     app.state.incident_store = active_incident_store
@@ -628,7 +636,7 @@ def create_app(
     async def get_health() -> dict[str, Any]:
         return {
             "status": "ok",
-            "version": "0.9.0",
+            "version": "0.10.0",
             "protocol": "PFDP/1.0",
             "node_label": active_settings.node_label,
             "database_backend": active_entity_vault.backend_kind,
