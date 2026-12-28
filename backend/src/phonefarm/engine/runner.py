@@ -1,8 +1,9 @@
 """ScenarioRunner Closed-Loop Control System (DSL v1.0-v1.5) with Strict 3-Tier Cascade,
-Verified Selector Patch Persistence & Rollback, Self-Learning Memory (`LlmExperienceStore`),
-PostgreSQL Atomic JSON Action Presets (`ActionPresetVault`), Stuck Screen / Loop Guard,
-Post-Type Field Verification, Post-Fitts' Law CLS Coordinate Re-Verification, Safety Interlock
-(`CAPTCHA` / `2FA`), `EntityVaultDB` Credential Prompting, and 3-Level Verification.
+Step-by-Step Live Screen Pre-Check (`LiveStepPreCheckGuard`), Dynamic On-The-Fly Preset
+Rebuilding (`DynamicScenarioRebuilder`), Verified Selector Patch Persistence & Rollback,
+Self-Learning Memory (`LlmExperienceStore`), PostgreSQL `ActionPresetVault`, Stuck Screen /
+Loop Guard, Post-Type Field Verification, Post-Fitts' Law CLS Coordinate Re-Verification,
+Safety Interlock (`CAPTCHA` / `2FA`), and 3-Level Verification.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import contextlib
 import time
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from phonefarm.ai.experience import LlmExperienceStore
 from phonefarm.ai.modules import RuntimeModuleController
@@ -19,6 +21,7 @@ from phonefarm.dal.registry import DeviceRegistry
 from phonefarm.domain.action_presets import (
     ActionPresetVault,
     AtomicActionPreset,
+    compile_presets_to_steps,
     step_to_atomic_preset,
 )
 from phonefarm.domain.entity_vault import EntityVaultDB, normalize_service_domain
@@ -77,6 +80,10 @@ from phonefarm.engine.incidents import (
     detect_active_security_widget,
     is_protected_security_widget,
 )
+from phonefarm.engine.precheck import (
+    LiveStepPreCheckGuard,
+    build_dynamic_rebuild_record,
+)
 from phonefarm.vision.ocr import LocalPfvfOcrEngine, OcrEngine
 
 __all__ = [
@@ -100,6 +107,138 @@ __all__ = [
 
 
 class _ActiveRunContext(_BaseRunExecutionMixin):
+    async def _run_live_precheck_if_enabled(
+        self,
+        idx: int,
+        step: ScenarioStep,
+    ) -> Literal["proceed", "skip_already_satisfied", "rebuilt"]:
+        if self.precheck_guard is None:
+            return "proceed"
+
+        if isinstance(step, BranchOnElementStep):
+            await self._wait_until_page_not_booting(max_wait_ms=2500)
+            return "proceed"
+
+        if not isinstance(
+            step,
+            (
+                HumanTapStep,
+                HumanTypeStep,
+                WaitForElementStep,
+                AssertElementStep,
+                ScrollToElementStep,
+            ),
+        ):
+            return "proceed"
+
+        hierarchy = await self._wait_until_page_not_booting(max_wait_ms=2500)
+        self._assert_hierarchy_domain_guard(step, hierarchy)
+        rendered_sel = step.selector.render(self.state.variables)
+        is_submit_tap = (
+            isinstance(step, HumanTapStep) and "submit" in f"{step.id} {step.title}".lower()
+        )
+        direct_node = self._match_selector_in_snapshot(
+            rendered_sel,
+            hierarchy,
+            prefer_editable=isinstance(step, HumanTypeStep),
+            exclude_oauth_distractors=is_submit_tap,
+        )
+
+        verdict = await self.precheck_guard.inspect_before_step(
+            run_id=self.state.run_id,
+            step=step,
+            service_domain=self._resolve_guard_service_domain(step),
+            rendered_selector=rendered_sel,
+            direct_matched_node=direct_node,
+            hierarchy=hierarchy,
+            pfvf_frame=self.driver.latest_frame,
+        )
+        if verdict.action == "wait_page_ready":
+            hierarchy = await self._wait_until_page_not_booting(max_wait_ms=3500)
+            direct_node = self._match_selector_in_snapshot(
+                rendered_sel,
+                hierarchy,
+                prefer_editable=isinstance(step, HumanTypeStep),
+                exclude_oauth_distractors=is_submit_tap,
+            )
+            verdict = await self.precheck_guard.inspect_before_step(
+                run_id=self.state.run_id,
+                step=step,
+                service_domain=self._resolve_guard_service_domain(step),
+                rendered_selector=rendered_sel,
+                direct_matched_node=direct_node,
+                hierarchy=hierarchy,
+                pfvf_frame=self.driver.latest_frame,
+            )
+
+        if verdict.action == "skip_already_satisfied":
+            self.add_log(
+                "info",
+                f"[{idx + 1}/{self.state.total_steps}] 🔍 {verdict.reason_ru}",
+                step.id,
+            )
+            return "skip_already_satisfied"
+
+        if verdict.action == "inject_presets" and verdict.injected_presets:
+            compiled_steps = compile_presets_to_steps(
+                verdict.injected_presets,
+                block_id=step.block_id,
+                block_title=step.block_title,
+                service_id=step.service_id,
+                fault_policy=step.fault_policy,
+            )
+            existing_ids = set(self._step_index_map.keys())
+            reb_num = len(self.state.dynamic_rebuilds) + 1
+            unique_steps: list[ScenarioStep] = []
+            for c_idx, c_step in enumerate(compiled_steps):
+                cand_id = c_step.id
+                if cand_id in existing_ids:
+                    cand_id = f"{cand_id}__dyn{reb_num}_{c_idx + 1}"
+                    c_step = c_step.model_copy(update={"id": cand_id})
+                existing_ids.add(cand_id)
+                unique_steps.append(c_step)
+
+            self.runtime_steps[idx:idx] = unique_steps
+            self._step_index_map = {st.id: i for i, st in enumerate(self.runtime_steps)}
+            self.state.total_steps = len(self.runtime_steps)
+
+            dom = self._resolve_guard_service_domain(step) or self._infer_step_domain(step)
+            reb_rec = build_dynamic_rebuild_record(
+                trigger_step_id=step.id,
+                service_domain=dom,
+                used_ai=verdict.used_ai,
+                reason_ru=verdict.reason_ru,
+                presets=verdict.injected_presets,
+                injected_step_ids=[s.id for s in unique_steps],
+            )
+            self.state.dynamic_rebuilds.append(reb_rec.model_dump(mode="json"))
+            if verdict.used_ai:
+                self.record_ai_decision(
+                    step_id=step.id,
+                    decision_kind="ai_healing",
+                    used_ai=True,
+                    action="inject_presets",
+                    reason=verdict.reason_ru,
+                )
+            self.add_log(
+                "warning",
+                f"[{idx + 1}/{self.state.total_steps}] 🔄 Пересборка сценария налету "
+                f"(+{len(unique_steps)} шаг.): {verdict.reason_ru}",
+                step.id,
+            )
+            self.registry.publish_event(
+                {
+                    "event": "run.scenario.rebuilt",
+                    "run_id": self.state.run_id,
+                    "device_id": self.state.device_id,
+                    "rebuild": reb_rec.model_dump(mode="json"),
+                }
+            )
+            self.broadcast_status()
+            return "rebuilt"
+
+        return "proceed"
+
     def _persist_verified_presets_after_run(self) -> None:
         if self.preset_vault is None or not self.auto_persist_overrides:
             return
@@ -114,6 +253,16 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
             for blk in (report.blocks if report is not None else [])
             if blk.status != "verified"
         }
+
+        # Persist dynamically rebuilt LLM/precheck presets from this verified run
+        for reb in self.state.dynamic_rebuilds:
+            raw_presets = reb.get("injected_presets", [])
+            if isinstance(raw_presets, list) and raw_presets:
+                rebuilt_objs = [AtomicActionPreset.model_validate(it) for it in raw_presets]
+                self.preset_vault.record_verified_presets(
+                    rebuilt_objs,
+                    source="llm_discovered" if reb.get("used_ai") else "scenario_verified",
+                )
 
         if self.scenario.presets:
             if unverified_blocks:
@@ -861,9 +1010,7 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
                 )
                 jump_target = step.exit_goto
 
-        should_verify_blk = not (
-            isinstance(step, LoopGateStep) and jump_target == step.loop_goto
-        )
+        should_verify_blk = not (isinstance(step, LoopGateStep) and jump_target == step.loop_goto)
         if should_verify_blk:
             await self._evaluate_block_verification(step)
         self._verified_steps_count += 1
@@ -908,9 +1055,8 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
                         )
                     except ValueError:
                         loop_budget += 64
-            max_transitions = (
-                self.scenario.max_transitions
-                or (max(64, len(self.runtime_steps) * 4) + loop_budget)
+            max_transitions = self.scenario.max_transitions or (
+                max(64, len(self.runtime_steps) * 4) + loop_budget
             )
             came_from_explicit_jump = False
             ai_attempts_per_step: dict[int, int] = {}
@@ -949,6 +1095,38 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
 
                 failed_step_sel_sig = _step_selector_signature(step)
                 try:
+                    pre_action = await self._run_live_precheck_if_enabled(idx, step)
+                    if pre_action == "rebuilt":
+                        transitions -= 1
+                        continue
+                    if pre_action == "skip_already_satisfied":
+                        if (
+                            graph_enabled
+                            and not isinstance(
+                                step, (BranchOnElementStep, AiBranchStep, LoopGateStep)
+                            )
+                            and step.next_step_id is not None
+                        ):
+                            next_idx = self._resolve_jump_index(step.next_step_id)
+                            came_from_explicit_jump = True
+                        else:
+                            skip_bo = not (graph_enabled and step.branch_only)
+                            next_idx = self._next_linear_index(idx, skip_branch_only=skip_bo)
+                            came_from_explicit_jump = False
+                        target_id = (
+                            COMPLETE_STEP_ID
+                            if next_idx >= len(self.runtime_steps)
+                            else self.runtime_steps[next_idx].id
+                        )
+                        self.record_transition(
+                            step.id,
+                            target_id,
+                            "linear",
+                            "Уже выполнено на экране",
+                        )
+                        idx = next_idx
+                        continue
+
                     jump_target = await self.execute_step(idx, step)
                     self._finalize_pending_step_override_success(idx, step)
                     if isinstance(step, HumanTapStep) or (
@@ -1446,6 +1624,7 @@ class RunManager:
         entity_vault: EntityVaultDB | None = None,
         experience_store: LlmExperienceStore | None = None,
         preset_vault: ActionPresetVault | None = None,
+        precheck_guard: LiveStepPreCheckGuard | None = None,
         apps_dir: Path | None = None,
         delay_scale: float = 1.0,
         auto_persist_overrides: bool | None = None,
@@ -1466,6 +1645,7 @@ class RunManager:
         self._entity_vault = entity_vault
         self._experience_store = experience_store
         self._preset_vault = preset_vault
+        self._precheck_guard = precheck_guard
         self._default_delay_scale = max(0.0, delay_scale)
         self._default_auto_persist_overrides = auto_persist_overrides
         default_apps = Path(__file__).resolve().parents[4] / "apps"
@@ -1496,6 +1676,10 @@ class RunManager:
     @property
     def preset_vault(self) -> ActionPresetVault | None:
         return self._preset_vault
+
+    @property
+    def precheck_guard(self) -> LiveStepPreCheckGuard | None:
+        return self._precheck_guard
 
     def get_run(self, run_id: str) -> RunState | None:
         ctx = self._runs.get(run_id)
@@ -1601,6 +1785,7 @@ class RunManager:
             entity_vault=self._entity_vault,
             experience_store=self._experience_store,
             preset_vault=self._preset_vault,
+            precheck_guard=self._precheck_guard,
             apps_dir=self._apps_dir,
             delay_scale=effective_delay_scale,
             pause_on_error=pause_on_error,

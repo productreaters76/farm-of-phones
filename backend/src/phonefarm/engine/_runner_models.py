@@ -260,6 +260,7 @@ class RunState(BaseModel):
     transitions: list[StepTransitionRecord] = Field(default_factory=list)
     ai_decisions: list[AiDecisionRecord] = Field(default_factory=list)
     config_overrides: list[ConfigOverrideRecord] = Field(default_factory=list)
+    dynamic_rebuilds: list[dict[str, Any]] = Field(default_factory=list)
     verification_report: RunVerificationReport | None = None
     _credential_variable_names: set[str] = PrivateAttr(default_factory=set)
 

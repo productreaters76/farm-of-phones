@@ -1,6 +1,6 @@
 """FastAPI application providing REST endpoints, `/ws/device` (PFDP/1.0), `/ws/dashboard`,
 PostgreSQL EntityVaultDB & ActionPresetVault endpoints, Office LAN Password Auth, LLM Telemetry,
-Self-Learning Experience API, and Runtime JSON Overrides.
+Self-Learning Experience API, Live Pre-Check Rebuilder, and Runtime JSON Overrides.
 """
 
 from __future__ import annotations
@@ -106,6 +106,7 @@ from phonefarm.engine.incidents import (
     ScenarioIncident,
     summarize_visible_elements,
 )
+from phonefarm.engine.precheck import DynamicScenarioRebuilder, LiveStepPreCheckGuard
 from phonefarm.engine.runner import (
     RunManager,
     RunState,
@@ -360,9 +361,7 @@ class ScenarioCatalog:
 
     @staticmethod
     def _to_detail(scen: ScenarioDefinition, raw: str) -> ScenarioDetail:
-        extracted_presets = [
-            p.model_dump(mode="json") for p in extract_presets_from_scenario(scen)
-        ]
+        extracted_presets = [p.model_dump(mode="json") for p in extract_presets_from_scenario(scen)]
         return ScenarioDetail(
             id=scen.id,
             name=scen.name,
@@ -408,6 +407,7 @@ def create_app(
     entity_vault: EntityVaultDB | None = None,
     experience_store: LlmExperienceStore | None = None,
     preset_vault: ActionPresetVault | None = None,
+    precheck_guard: LiveStepPreCheckGuard | None = None,
     scenario_chat_store: ScenarioChatStore | None = None,
     registry: DeviceRegistry | None = None,
     run_manager: RunManager | None = None,
@@ -420,9 +420,7 @@ def create_app(
         load_dotenv_into_environ(repo_root / ".env")
     active_settings = settings or CoreSettings.from_env()
     effective_pg_dsn = (
-        active_settings.database_url.strip()
-        if (not in_pytest or settings is not None)
-        else ""
+        active_settings.database_url.strip() if (not in_pytest or settings is not None) else ""
     )
 
     dashboard_auth = DashboardAuthManager(
@@ -480,6 +478,12 @@ def create_app(
         experience_store=active_experience_store,
     )
     active_incident_advisor: IncidentAdvisor = incident_advisor or coach_supervisor
+    active_precheck_guard = precheck_guard or LiveStepPreCheckGuard(
+        rebuilder=DynamicScenarioRebuilder(
+            advisor=coach_supervisor,
+            preset_vault=active_preset_vault,
+        )
+    )
     default_apps_dir = repo_root / "apps"
     active_apps_dir = apps_dir if apps_dir is not None else default_apps_dir
     active_apps_dir.mkdir(parents=True, exist_ok=True)
@@ -581,6 +585,7 @@ def create_app(
             entity_vault=active_entity_vault,
             experience_store=active_experience_store,
             preset_vault=active_preset_vault,
+            precheck_guard=active_precheck_guard,
             apps_dir=active_apps_dir,
         )
     )
@@ -594,6 +599,7 @@ def create_app(
     app.state.entity_vault = active_entity_vault
     app.state.experience_store = active_experience_store
     app.state.preset_vault = active_preset_vault
+    app.state.precheck_guard = active_precheck_guard
     app.state.json_block_catalog = json_block_catalog
     app.state.incident_store = active_incident_store
     app.state.module_controller = active_module_controller
@@ -813,9 +819,7 @@ def create_app(
             )
 
         last_run_summary: dict[str, Any] | None = None
-        target_run: RunState | None = (
-            active_run_manager.get_run(req.run_id) if req.run_id else None
-        )
+        target_run: RunState | None = active_run_manager.get_run(req.run_id) if req.run_id else None
         if target_run is None:
             for item in active_run_manager.list_runs():
                 if item.scenario_id == scenario.id:

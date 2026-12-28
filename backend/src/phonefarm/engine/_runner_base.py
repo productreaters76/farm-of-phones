@@ -73,6 +73,12 @@ from phonefarm.engine.incidents import (
     is_protected_security_widget,
     summarize_visible_elements,
 )
+from phonefarm.engine.precheck import (
+    LiveStepPreCheckGuard,
+    is_boot_or_loading_screen,
+    is_oauth_or_aux_distractor_button,
+    resolve_semantic_form_node,
+)
 from phonefarm.motorics.synthesizer import HumanMotoricsSynthesizer
 from phonefarm.vision.ocr import OcrEngine
 
@@ -92,6 +98,7 @@ class _BaseRunExecutionMixin:
         entity_vault: EntityVaultDB | None,
         experience_store: LlmExperienceStore | None = None,
         preset_vault: ActionPresetVault | None = None,
+        precheck_guard: LiveStepPreCheckGuard | None = None,
         apps_dir: Path,
         delay_scale: float,
         pause_on_error: bool,
@@ -119,6 +126,7 @@ class _BaseRunExecutionMixin:
         self.entity_vault = entity_vault
         self.experience_store = experience_store
         self.preset_vault = preset_vault
+        self.precheck_guard = precheck_guard
         self.apps_dir = apps_dir
         self.delay_scale = max(0.0, delay_scale)
         self.pause_on_error = pause_on_error
@@ -268,6 +276,18 @@ class _BaseRunExecutionMixin:
         if self.delay_scale <= 0.0 or duration_ms <= 0:
             return
         await asyncio.sleep((duration_ms * self.delay_scale) / 1000.0)
+
+    async def _wait_until_page_not_booting(self, max_wait_ms: int = 3500) -> ScreenHierarchyPayload:
+        """Poll hierarchy until `data-page-boot` splash screen finishes rendering."""
+        deadline = time.monotonic() + (max_wait_ms / 1000.0)
+        poll_sec = 0.015 if self.delay_scale <= 0.0 else 0.12
+        while True:
+            await self.checkpoint()
+            h = await self.driver.request_hierarchy()
+            self.driver.latest_hierarchy = h
+            if not is_boot_or_loading_screen(h) or time.monotonic() >= deadline:
+                return h
+            await asyncio.sleep(poll_sec)
 
     def _resolve_jump_index(self, target_step_id: str) -> int:
         if target_step_id == COMPLETE_STEP_ID:
@@ -689,6 +709,7 @@ class _BaseRunExecutionMixin:
         hierarchy: ScreenHierarchyPayload,
         *,
         prefer_editable: bool = False,
+        exclude_oauth_distractors: bool = False,
     ) -> UiNode | None:
         if rendered.matches_package_only(hierarchy.package_name):
             if hierarchy.nodes:
@@ -706,9 +727,13 @@ class _BaseRunExecutionMixin:
             )
         if prefer_editable:
             for node in hierarchy.nodes:
+                if exclude_oauth_distractors and is_oauth_or_aux_distractor_button(node):
+                    continue
                 if node.editable and rendered.matches(node, screen_package=hierarchy.package_name):
                     return node
         for node in hierarchy.nodes:
+            if exclude_oauth_distractors and is_oauth_or_aux_distractor_button(node):
+                continue
             if rendered.matches(node, screen_package=hierarchy.package_name):
                 return node
         if rendered.uses_ocr() and self.driver.latest_frame is not None:
@@ -736,6 +761,11 @@ class _BaseRunExecutionMixin:
         rendered = selector.render(self.state.variables)
         deadline = time.monotonic() + (timeout_ms / 1000.0)
         poll_sec = 0.015 if self.delay_scale <= 0.0 else min(0.20, max(0.05, timeout_ms / 4000.0))
+        is_submit_tap = (
+            guard_step is not None
+            and isinstance(guard_step, HumanTapStep)
+            and "submit" in f"{guard_step.id} {guard_step.title}".lower()
+        )
 
         while True:
             await self.checkpoint()
@@ -748,7 +778,10 @@ class _BaseRunExecutionMixin:
                 rendered,
                 hierarchy,
                 prefer_editable=prefer_editable,
+                exclude_oauth_distractors=is_submit_tap,
             )
+            if matched is None and guard_step is not None and self.precheck_guard is not None:
+                matched = resolve_semantic_form_node(guard_step, hierarchy)
             if matched is not None:
                 return matched
 
@@ -810,6 +843,11 @@ class _BaseRunExecutionMixin:
         if guard_step is not None:
             self._assert_hierarchy_domain_guard(guard_step, fresh_h)
 
+        is_submit_tap = (
+            guard_step is not None
+            and isinstance(guard_step, HumanTapStep)
+            and "submit" in f"{guard_step.id} {guard_step.title}".lower()
+        )
         refreshed: UiNode | None = None
         if refresh_selector is not None:
             rendered = refresh_selector.render(self.state.variables)
@@ -817,8 +855,11 @@ class _BaseRunExecutionMixin:
                 rendered,
                 fresh_h,
                 prefer_editable=prefer_editable,
+                exclude_oauth_distractors=is_submit_tap,
             )
-        else:
+            if refreshed is None and guard_step is not None and self.precheck_guard is not None:
+                refreshed = resolve_semantic_form_node(guard_step, fresh_h)
+        if refreshed is None:
             for cand in fresh_h.nodes:
                 if (
                     initial_node.resource_id
@@ -827,7 +868,6 @@ class _BaseRunExecutionMixin:
                 ) or (
                     cand.node_id == initial_node.node_id
                     and cand.class_name == initial_node.class_name
-                    and cand.text == initial_node.text
                 ):
                     refreshed = cand
                     break
@@ -996,6 +1036,8 @@ class _BaseRunExecutionMixin:
 
         rendered_sel = step.selector.render(self.state.variables)
         checked = self._match_selector_in_snapshot(rendered_sel, after_h, prefer_editable=True)
+        if checked is None and self.precheck_guard is not None:
+            checked = resolve_semantic_form_node(step, after_h)
         if checked is None or not checked.editable or bool(checked.text.strip()):
             return
 
@@ -1018,6 +1060,8 @@ class _BaseRunExecutionMixin:
         retry_h = await self.driver.request_hierarchy()
         self.driver.latest_hierarchy = retry_h
         retry_node = self._match_selector_in_snapshot(rendered_sel, retry_h, prefer_editable=True)
+        if retry_node is None and self.precheck_guard is not None:
+            retry_node = resolve_semantic_form_node(step, retry_h)
         if retry_node is not None and retry_node.editable and not retry_node.text.strip():
             raise StepVerificationError(
                 f"Поле «{retry_node.resource_id or step.id}» осталось пустым после повторного "

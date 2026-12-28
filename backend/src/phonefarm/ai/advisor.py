@@ -1,5 +1,6 @@
 """Modular Tier-2 AI Supervisor (`Closed-Loop Feedback Controller`) for bounded `ai_branch`,
-Hot Runtime JSON Step Overrides (`patch_step_and_retry`), Domain Guard Back-Navigation
+Hot Runtime JSON Step Overrides (`patch_step_and_retry`), On-The-Fly Atomic JSON Preset
+Rebuilding (`rebuild_presets_for_missing_target`), Domain Guard Back-Navigation
 (`navigate_back_and_retry`), Self-Learning Experience Memory (`LlmExperienceStore`),
 Block Outcome Verification, CAPTCHA Safety Interlock Hints, and Scenario Coaching.
 """
@@ -16,6 +17,7 @@ from phonefarm.ai.client import AiGatewayError, AiStructuredClient, HttpAiGatewa
 from phonefarm.ai.experience import LlmExperienceStore
 from phonefarm.ai.modules import RuntimeModuleController
 from phonefarm.config import CoreSettings
+from phonefarm.domain.action_presets import AtomicActionPreset, compile_presets_to_steps
 from phonefarm.domain.scenario import (
     COMPLETE_STEP_ID,
     ElementSelector,
@@ -86,7 +88,6 @@ def _sanitize_patched_selector(raw_sel: Any) -> dict[str, Any] | None:
         return None
     dumped = validated.model_dump(exclude_none=True)
     flat_low = json.dumps(dumped, ensure_ascii=False).lower()
-    # Hard safety block: AI may NEVER patch a selector to target a CAPTCHA anchor/challenge!
     for forbidden in (
         "recaptcha-anchor",
         "rc-imageselect",
@@ -100,6 +101,17 @@ def _sanitize_patched_selector(raw_sel: Any) -> dict[str, Any] | None:
         if forbidden in flat_low:
             return None
     return dumped
+
+
+class LlmPresetRebuildOutcome(BaseModel):
+    """Structured outcome when LLM dynamically rebuilds atomic JSON presets for a missing target."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    used_ai: bool
+    reason_ru: str = ""
+    injected_presets: list[AtomicActionPreset] = Field(default_factory=list)
+    latency_ms: int | None = None
 
 
 class ScenarioCoachAdvice(BaseModel):
@@ -178,7 +190,7 @@ def build_heuristic_coach_tips(
 
 
 class AiSupervisorAdvisor:
-    """Tier-2 Closed-Loop AI Supervisor supporting `ai_branch`, JSON overrides, and Coaching."""
+    """Tier-2 Closed-Loop AI Supervisor for `ai_branch`, JSON overrides, and Pre-Check Rebuilds."""
 
     def __init__(
         self,
@@ -227,6 +239,127 @@ class AiSupervisorAdvisor:
             client=resolved_client,
             module_controller=module_controller,
             experience_store=experience_store,
+        )
+
+    async def rebuild_presets_for_missing_target(
+        self,
+        *,
+        step_id: str,
+        step_title: str,
+        service_domain: str,
+        current_url_bar: str,
+        goal_intent: str,
+        visible_elements: list[str],
+        known_domain_presets: list[dict[str, Any]] | None = None,
+        pfvf_frame: bytes | None = None,
+    ) -> LlmPresetRebuildOutcome:
+        """Ask Tier-2 LLM to assemble causal prerequisite atomic JSON presets from live snapshot."""
+        if (
+            self._client is None
+            or not self._modules.ai_configured
+            or self._modules.circuit_open
+            or not self._modules.effective_ai_healing
+        ):
+            return LlmPresetRebuildOutcome(used_ai=False)
+
+        if detect_human_security_gate(screen_activity="", visible_elements=visible_elements):
+            return LlmPresetRebuildOutcome(
+                used_ai=False,
+                reason_ru="На экране активна проверка безопасности (CAPTCHA / 2FA).",
+            )
+
+        system_prompt = (
+            "You are PhoneFarm Autonomous Screen Pre-Check & Causal Action Tree Controller. "
+            "Before executing `step_id`, the target form or button is NOT visible on the current "
+            "mobile snapshot. Inspect `visible_elements` and `current_url_bar`. "
+            "CAUSAL ACTION TREE RULE: On mobile websites (e.g., nordelvpn.com), `Sign in` and "
+            "`Create account` are often hidden inside a closed burger menu (`☰`, "
+            "`Open navigation`, `menu-toggle`). You CANNOT tap `Create account` or type into "
+            "registration/login inputs until you FIRST execute `open_navigation_drawer` (`☰`) "
+            "to unlock the hidden menu, and THEN execute `find_and_tap` on the revealed CTA! "
+            "SAFETY RULE: NEVER propose presets targeting CAPTCHA, Turnstile, hCaptcha, or 2FA. "
+            "Allowed preset `kind` values: `open_navigation_drawer`, `find_and_tap`, "
+            "`scroll_and_scan`, `wait_page_ready`, `operator_gate`. "
+            "Respond ONLY with JSON:\n"
+            "{\n"
+            '  "decision": "inject_presets" | "none",\n'
+            '  "reason_ru": "<short Russian explanation>",\n'
+            '  "injected_presets": [\n'
+            "    {\n"
+            '      "preset_id": "<unique_id>",\n'
+            '      "kind": "open_navigation_drawer" | "find_and_tap" | "scroll_and_scan",\n'
+            '      "intent": "<intent>",\n'
+            '      "title_ru": "<Russian title>",\n'
+            '      "service_domain": "<domain>",\n'
+            '      "requires_capability": null | "<parent_capability>",\n'
+            '      "unlocks_capabilities": ["<unlocked_capability>"],\n'
+            '      "params": {"target_text": "<optional text>", "timeout_ms": 4000}\n'
+            "    }\n"
+            "  ]\n"
+            "}"
+        )
+        payload: dict[str, Any] = {
+            "step_id": step_id,
+            "step_title": step_title,
+            "service_domain": service_domain,
+            "current_url_bar": current_url_bar,
+            "goal_intent": goal_intent,
+            "visible_elements": visible_elements[:45],
+            "known_domain_presets": (known_domain_presets or [])[:6],
+        }
+        frame_for_ai = pfvf_frame if self._modules.ai_vision_enabled else None
+
+        t0 = time.monotonic()
+        try:
+            raw = await self._client.complete_json(
+                system_prompt=system_prompt,
+                user_prompt=json.dumps(payload, ensure_ascii=False),
+                pfvf_frame=frame_for_ai,
+            )
+        except AiGatewayError as exc:
+            self._record_client_failure(exc.error_kind, str(exc), "ai_healing")
+            return LlmPresetRebuildOutcome(used_ai=False)
+        except Exception as exc:
+            self._record_client_failure("unavailable", str(exc), "ai_healing")
+            return LlmPresetRebuildOutcome(used_ai=False)
+
+        latency_ms = int((time.monotonic() - t0) * 1000)
+        raw_list = raw.get("injected_presets")
+        if not isinstance(raw_list, list) or not raw_list:
+            self._record_client_success(latency_ms, "ai_healing")
+            return LlmPresetRebuildOutcome(
+                used_ai=True,
+                reason_ru=str(raw.get("reason_ru") or ""),
+                injected_presets=[],
+                latency_ms=latency_ms,
+            )
+
+        validated: list[AtomicActionPreset] = []
+        for item in raw_list[:4]:
+            if not isinstance(item, dict):
+                continue
+            try:
+                preset = AtomicActionPreset.model_validate(item)
+                # Verify compilation & CAPTCHA safety interlock
+                compile_presets_to_steps([preset])
+                validated.append(preset)
+            except Exception:
+                continue
+
+        if not validated:
+            self._record_client_failure(
+                "invalid_response",
+                "LLM предложил некорректные или запрещённые пресеты",
+                "ai_healing",
+            )
+            return LlmPresetRebuildOutcome(used_ai=False, latency_ms=latency_ms)
+
+        self._record_client_success(latency_ms, "ai_healing")
+        return LlmPresetRebuildOutcome(
+            used_ai=True,
+            reason_ru=str(raw.get("reason_ru") or "LLM пересобрал маршрут по слепку экрана"),
+            injected_presets=validated,
+            latency_ms=latency_ms,
         )
 
     async def coach_scenario(
@@ -548,8 +681,6 @@ class AiSupervisorAdvisor:
         allowed_step_ids: list[str] | None = None,
         pfvf_frame: bytes | None = None,
     ) -> IncidentAdvice:
-        # Strict Safety Interlock: when an ACTIVE unsolved CAPTCHA/2FA widget is on screen,
-        # never attempt automated clicks — return a clear Russian operator hint on Tier 3.
         if incident.requires_human_security_gate:
             hint = incident.security_gate_hint_ru.strip() or (
                 "Обнаружена активная проверка безопасности (CAPTCHA / 2FA) — "
@@ -596,6 +727,10 @@ class AiSupervisorAdvisor:
             "landing page and NEVER patch selectors to match the foreign site — always choose "
             "`navigate_back_and_retry` (or `jump_to_step` to the block's `open_login` step) to "
             "return back to `service_domain`. "
+            "CAUSAL BURGER MENU RULE: If `Sign in` or `Create account` is missing on the landing "
+            "page and a burger menu button (`☰`, `Open navigation`, `menu-toggle`) is visible, "
+            'choose `tap_element_and_retry` with `target_text: "☰"` (or `Open navigation`) to '
+            "reveal the hidden navigation drawer first! "
             "SELF-LEARNING MEMORY RULE: Check `experience_memory` if provided. Reuse proven "
             "patterns from `verified_successes` when matching visible elements, and NEVER "
             "propose any selector listed in `forbidden_failures`. "
@@ -608,7 +743,7 @@ class AiSupervisorAdvisor:
             '"tap_element_and_retry" | "swipe_and_retry" | "jump_to_step" | "retry_step" | '
             '"skip_step" | "escalate_human",\n'
             '  "patched_selector": null | {"resource_id": "...", "text_contains": "..."},\n'
-            '  "target_text": "<optional visible button/banner text to dismiss>",\n'
+            '  "target_text": "<optional visible button/banner text to dismiss or burger ☰>",\n'
             '  "target_resource_id": "<optional Android/DOM id to tap>",\n'
             '  "swipe_direction": "up" | "down" | "left" | "right",\n'
             '  "goto_step_id": "<optional step_id from allowed_step_ids>",\n'

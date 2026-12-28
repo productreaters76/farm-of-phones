@@ -1,10 +1,11 @@
-"""CMS-Agnostic Universal Web Registration & Login Block Compiler (`universal_web_auth`, Track 13).
+"""CMS-Agnostic Universal Web Registration & Login Block Compiler (`universal_web_auth`).
 
 Implements the invariant that ALL web login and registration forms share the same anatomy:
 1. Open site -> check active session (`skip_if_active`).
-2. Discover form fields directly on screen or follow universal entry CTA (`Sign up / Войти`).
-3. Fill available fields (single-screen, passwordless, or multi-step wizard) using credentials
-   pre-saved & bound via PostgreSQL `EntityVaultDB` (zero plaintext passwords in YAML).
+2. Discover form fields directly on screen, follow direct entry CTA (`Sign up / Войти`), OR
+   open hidden mobile navigation drawer / burger menu (`☰` / `Open navigation`) first!
+3. Fill available fields (single-screen, passwordless, ID-less `<label>` + `<input>`, or wizard)
+   using credentials pre-saved & bound via PostgreSQL `EntityVaultDB` (zero plaintext passwords).
 4. Submit -> let the system autonomously decide post-submit reaction (`ai_branch` + UI fallback):
    - Session active / confirmation email sent -> complete;
    - Terms/onboarding consent step -> accept & verify;
@@ -17,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from phonefarm.domain.action_presets import BURGER_MENU_SELECTORS
 from phonefarm.domain.entity_vault import (
     DomainProfileSpec,
     EntityVaultDB,
@@ -34,6 +36,7 @@ _UNIVERSAL_SESSION_ACTIVE_SELECTORS: list[dict[str, Any]] = [
     {"text_contains": "Log out"},
     {"text_contains": "Sign out"},
     {"text_contains": "Logged in as"},
+    {"text_contains": "Account Dashboard"},
     {"text_contains": "Личный кабинет"},
     {"text_contains": "Мой профиль"},
     {"text_contains": "Мой аккаунт"},
@@ -62,6 +65,8 @@ _UNIVERSAL_ENTRY_REGISTER_SELECTORS: list[dict[str, Any]] = [
     {"text": "Register"},
     {"text": "Sign up"},
     {"text": "Sign Up"},
+    {"text": "Create account"},
+    {"text": "Create Account"},
     {"text_contains": "Создать аккаунт"},
     {"text_contains": "Создать профиль"},
     {"text_contains": "Зарегистрироваться"},
@@ -74,6 +79,7 @@ _UNIVERSAL_ENTRY_LOGIN_SELECTORS: list[dict[str, Any]] = [
     {"text": "Войти"},
     {"text": "Вход"},
     {"text": "Sign in"},
+    {"text": "Sign In"},
     {"text": "Log in"},
     {"text": "Login"},
     {"text_contains": "Войти"},
@@ -92,6 +98,7 @@ _UNIVERSAL_EMAIL_INPUT_SELECTORS: list[dict[str, Any]] = [
     {"class_name": "android.widget.EditText", "content_desc": "почт"},
     {"class_name": "android.widget.EditText", "text_contains": "Email"},
     {"class_name": "android.widget.EditText", "text_contains": "E-mail"},
+    {"class_name": "android.widget.EditText", "text_contains": "you@"},
     {"class_name": "android.widget.EditText", "text_contains": "почт"},
 ]
 
@@ -123,6 +130,7 @@ _UNIVERSAL_NAME_INPUT_SELECTORS: list[dict[str, Any]] = [
     {"resource_id": "firstName"},
     {"resource_id": "first_name"},
     {"class_name": "android.widget.EditText", "content_desc": "Ваше имя"},
+    {"class_name": "android.widget.EditText", "content_desc": "Display Name"},
     {"class_name": "android.widget.EditText", "content_desc": "Full name"},
     {"class_name": "android.widget.EditText", "content_desc": "First name"},
 ]
@@ -144,6 +152,8 @@ _UNIVERSAL_PASSWORD_INPUT_SELECTORS: list[dict[str, Any]] = [
 
 _UNIVERSAL_PASSWORD_CONFIRM_SELECTORS: list[dict[str, Any]] = [
     {"resource_id": "password_confirm"},
+    {"resource_id": "password-confirmation"},
+    {"resource_id": "password_confirmation"},
     {"resource_id": "confirm_password"},
     {"resource_id": "repeat-password"},
     {"resource_id": "PasswdAgain"},
@@ -155,6 +165,7 @@ _UNIVERSAL_PASSWORD_CONFIRM_SELECTORS: list[dict[str, Any]] = [
 
 _UNIVERSAL_CONSENT_SELECTORS: list[dict[str, Any]] = [
     {"resource_id": "terms"},
+    {"resource_id": "accept_terms"},
     {"resource_id": "privacy_policy_checkbox"},
     {"resource_id": "gdpr_consent"},
     {"class_name": "android.widget.CheckBox", "text_contains": "согласен"},
@@ -275,7 +286,6 @@ def build_universal_web_auth_steps(
     domain = normalize_service_domain(raw_site_url)
     profile = _resolve_profile(raw_site_url, entity_vault)
 
-    # Determine effective mode for `universal_auth_auto` using PostgreSQL EntityVaultDB
     effective_mode = action_id
     existing_cred = (
         entity_vault.get_credentials("*", domain, include_wildcard_fallback=True)
@@ -388,6 +398,11 @@ def _compile_universal_login_flow(
         profile,
         "tap_entry_login",
     )
+    burger_sels = _paired_selectors(
+        BURGER_MENU_SELECTORS,
+        profile,
+        "open_login_burger",
+    )
     ident_sels = _paired_selectors(
         _UNIVERSAL_LOGIN_IDENTIFIER_SELECTORS,
         profile,
@@ -447,6 +462,11 @@ def _compile_universal_login_flow(
                 "selector": {"any_of": entry_login_sels},
                 "goto": f"{p}__tap_entry_login",
             },
+            {
+                "label": "Скрытая мобильная навигация -> Раскрыть бургер-меню ☰",
+                "selector": {"any_of": burger_sels},
+                "goto": f"{p}__open_login_burger",
+            },
         ]
     )
 
@@ -460,6 +480,15 @@ def _compile_universal_login_flow(
             "cases": entry_cases,
             "default_goto": f"{p}__type_login_identifier",
             "default_label": "Переход к вводу логина",
+        },
+        {
+            **_meta(f"Раскрыть мобильное бургер-меню ☰ ({domain})"),
+            "id": f"{p}__open_login_burger",
+            "action": "human_tap",
+            "branch_only": True,
+            "next_step_id": f"{p}__tap_entry_login",
+            "timeout_ms": 5000,
+            "selector": {"any_of": burger_sels},
         },
         {
             **_meta(f"Открыть форму входа ({domain})"),
@@ -719,6 +748,11 @@ def _compile_universal_register_flow(
         profile,
         "tap_entry_register",
     )
+    burger_sels = _paired_selectors(
+        BURGER_MENU_SELECTORS,
+        profile,
+        "open_reg_burger",
+    )
     email_sels = _paired_selectors(
         _UNIVERSAL_EMAIL_INPUT_SELECTORS,
         profile,
@@ -771,7 +805,13 @@ def _compile_universal_register_flow(
         "switch_tap_login_submit",
     )
 
-    any_form_field_sels = [*email_sels, *uname_sels, *name_sels, *pwd_sels]
+    any_form_field_sels = [
+        *email_sels,
+        *uname_sels,
+        *name_sels,
+        *pwd_sels,
+        {"class_name": "android.widget.EditText"},
+    ]
 
     open_step: dict[str, Any] = {
         **_meta(f"Открыть сайт {domain}"),
@@ -811,6 +851,11 @@ def _compile_universal_register_flow(
                 "selector": {"any_of": entry_reg_sels},
                 "goto": f"{p}__tap_entry_register",
             },
+            {
+                "label": "Скрытая мобильная навигация -> Раскрыть бургер-меню ☰",
+                "selector": {"any_of": burger_sels},
+                "goto": f"{p}__open_reg_burger",
+            },
         ]
     )
 
@@ -824,6 +869,15 @@ def _compile_universal_register_flow(
             "cases": entry_cases,
             "default_goto": f"{p}__type_reg_display_name",
             "default_label": "Переход к заполнению полей формы",
+        },
+        {
+            **_meta(f"Раскрыть мобильное бургер-меню ☰ ({domain})"),
+            "id": f"{p}__open_reg_burger",
+            "action": "human_tap",
+            "branch_only": True,
+            "next_step_id": f"{p}__tap_entry_register",
+            "timeout_ms": 5000,
+            "selector": {"any_of": burger_sels},
         },
         {
             **_meta(f"Открыть анкету регистрации ({domain})"),
@@ -1026,7 +1080,6 @@ def _compile_universal_register_flow(
                 "default_goto": f"{p}__pause_reg_human_gate",
                 "default_label": "Передача нестандартной проверки оператору (HITL)",
             },
-            # Built-in autonomous switch to Login when account already exists!
             {
                 **_meta(f"Переключиться на форму входа ({domain})"),
                 "id": f"{p}__switch_to_login_entry",
