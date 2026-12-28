@@ -185,13 +185,13 @@
 - **Спецификация и план:** [spec.md](./tracks/track_18_atomic_json_presets_and_pg_vault_20261228/spec.md) | [plan.md](./tracks/track_18_atomic_json_presets_and_pg_vault_20261228/plan.md)
 
 ### [x] Трек 19 (`Задача 2/4`): `track_19_live_step_precheck_and_dynamic_rebuilder_20261228` — Пошаговая LLM-перепроверка экрана ПЕРЕД каждым шагом («нужен ли шаг / есть ли кнопка / бургер-меню `☰` / где форма») и динамическая пересборка сценария налету (эталон: мобильный `nordelvpn.com`)
-- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (LiveStepPreCheckGuard + DynamicScenarioRebuilder + nordelvpn.com бургер-меню ☰ и ID-less поля, 2026-12-28)`
+- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (b1c38be, LiveStepPreCheckGuard + DynamicScenarioRebuilder + nordelvpn.com бургер-меню ☰ и ID-less поля, 2026-12-28)`
 - **Спецификация и план:** [spec.md](./tracks/track_19_live_step_precheck_and_dynamic_rebuilder_20261228/spec.md) | [plan.md](./tracks/track_19_live_step_precheck_and_dynamic_rebuilder_20261228/plan.md)
 
-### [ ] Трек 20 (`Задача 3/4`): `track_20_continuous_snapshots_and_service_action_map_20261228` — Постоянные слепки фреймов/UI, причинно-следственное Дерево Действий Сервиса (`ServiceActionTree`) и двухфазная Карта Навигации в PostgreSQL (`1-й прогон: глубокое изучение -> 2-й и следующие: быстрый проход по дереву/карте`)
-- **Статус:** `УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — В РАБОТЕ`
+### [x] Трек 20 (`Задача 3/4`): `track_20_continuous_snapshots_and_service_action_map_20261228` — Постоянные слепки фреймов/UI, причинно-следственное Дерево Действий Сервиса (`ServiceActionTree`) и двухфазная Карта Навигации в PostgreSQL (`1-й прогон: глубокое изучение -> 2-й и следующие: быстрый проход по дереву/карте`)
+- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (ServiceMapStore PG + ServiceActionTree + recon_first_run -> fast_mapped_run + /api/service-maps, 2026-12-28)`
 - **Спецификация и план:** [spec.md](./tracks/track_20_continuous_snapshots_and_service_action_map_20261228/spec.md) | [plan.md](./tracks/track_20_continuous_snapshots_and_service_action_map_20261228/plan.md)
 
 ### [ ] Трек 21 (`Задача 4/4`): `track_21_llm_skills_self_learning_kb_and_studio_presets_20261228` — База Знаний самообучения LLM v3.0, библиотека модульных `LLM Skills` (включая обход Дерева Действий), боевые системные промпты и UI библиотеки JSON-пресетов / Дерева Действий в студии
-- **Статус:** `УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — В ОЧЕРЕДИ ПОСЛЕ TRACK 20`
+- **Статус:** `УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — В РАБОТЕ`
 - **Спецификация и план:** [spec.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/spec.md) | [plan.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/plan.md)

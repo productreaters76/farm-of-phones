@@ -26,6 +26,8 @@ RunStatus = Literal[
     "stopped",
 ]
 
+ExecutionStrategyName = Literal["standard", "recon_first_run", "fast_mapped_run"]
+
 ControlTierKind = Literal["tier1_algorithm", "tier2_ai", "tier3_operator"]
 PauseReasonKind = Literal[
     "manual_pause",
@@ -242,6 +244,9 @@ class RunState(BaseModel):
     scenario_id: str
     scenario_name: str
     status: RunStatus
+    execution_strategy: ExecutionStrategyName = "standard"
+    recorded_snapshots_count: int = 0
+    map_drift_recoveries: int = 0
     active_tier: ControlTierKind = "tier1_algorithm"
     pause_reason: PauseReasonKind | None = None
     security_hint_ru: str | None = None

@@ -1,5 +1,5 @@
 """Step-by-Step Live Screen Snapshot Pre-Check (`LiveStepPreCheckGuard`) and On-The-Fly
-`DynamicScenarioRebuilder` (`Track 19`).
+`DynamicScenarioRebuilder` (`Track 19` + `Track 20` 2-Phase PostgreSQL Service Action Map).
 
 Eliminates blind linear execution and silent `optional`-field skipping when the target form
 is hidden behind a closed mobile navigation burger menu (`☰` / `Open navigation`), boot screen,
@@ -40,6 +40,7 @@ from phonefarm.engine.incidents import (
 
 if TYPE_CHECKING:
     from phonefarm.ai.advisor import AiSupervisorAdvisor
+    from phonefarm.engine.service_map import ServiceMapStore
 
 PreCheckActionKind = Literal[
     "proceed",
@@ -450,6 +451,7 @@ class DynamicRebuildRecord(BaseModel):
     trigger_step_id: str
     service_domain: str
     used_ai: bool
+    drift_detected: bool = False
     reason_ru: str
     injected_presets: list[dict[str, Any]]
     injected_step_ids: list[str]
@@ -463,21 +465,25 @@ class PreCheckVerdict(BaseModel):
     action: PreCheckActionKind = "proceed"
     reason_ru: str = ""
     used_ai: bool = False
+    drift_detected: bool = False
     semantic_node: UiNode | None = None
     injected_presets: list[AtomicActionPreset] = Field(default_factory=list)
 
 
 class DynamicScenarioRebuilder:
-    """Rebuilds missing causal prerequisite steps (such as closed burger menu `☰`) on the fly."""
+    """Rebuilds missing causal prerequisite steps via PostgreSQL ServiceMapStore or Tier-2 LLM."""
 
     def __init__(
         self,
         *,
         advisor: AiSupervisorAdvisor | None = None,
         preset_vault: ActionPresetVault | None = None,
+        service_map_store: ServiceMapStore | None = None,
     ) -> None:
         self._advisor = advisor
         self._preset_vault = preset_vault
+        self._service_map_store = service_map_store
+        self.last_drift_detected: bool = False
 
     @property
     def advisor(self) -> AiSupervisorAdvisor | None:
@@ -486,6 +492,10 @@ class DynamicScenarioRebuilder:
     @property
     def preset_vault(self) -> ActionPresetVault | None:
         return self._preset_vault
+
+    @property
+    def service_map_store(self) -> ServiceMapStore | None:
+        return self._service_map_store
 
     async def rebuild_navigation_to_target(
         self,
@@ -497,6 +507,7 @@ class DynamicScenarioRebuilder:
         ocr_texts: list[str] | None = None,
         pfvf_frame: bytes | None = None,
     ) -> tuple[list[AtomicActionPreset], bool, str]:
+        self.last_drift_detected = False
         norm_dom = normalize_service_domain(service_domain) if service_domain.strip() else ""
         if norm_dom == "generic":
             norm_dom = ""
@@ -505,6 +516,26 @@ class DynamicScenarioRebuilder:
             cand_dom = normalize_service_domain(url_bar)
             if cand_dom != "generic":
                 norm_dom = cand_dom
+
+        goal_intent = "open_register_form" if target_intent == "register" else "open_login_form"
+
+        # Phase 2 Fast Path: reuse verified PostgreSQL Service Action Tree (`0` LLM calls!)
+        if self._service_map_store is not None and norm_dom:
+            fast_presets, drift = self._service_map_store.resolve_fast_presets_for_screen(
+                norm_dom,
+                target_intent=goal_intent,
+                current_hierarchy=hierarchy,
+            )
+            if fast_presets and not drift:
+                return (
+                    fast_presets,
+                    False,
+                    (
+                        f"Быстрый проход по сохранённому Дереву Действий PostgreSQL ({norm_dom}): "
+                        f"подставлено пресетов — {len(fast_presets)}."
+                    ),
+                )
+            self.last_drift_detected = drift
 
         known_presets: list[dict[str, Any]] = []
         if self._preset_vault is not None and norm_dom:
@@ -520,9 +551,7 @@ class DynamicScenarioRebuilder:
                 step_title=step.title or step.id,
                 service_domain=norm_dom,
                 current_url_bar=url_bar,
-                goal_intent=(
-                    "open_register_form" if target_intent == "register" else "open_login_form"
-                ),
+                goal_intent=goal_intent,
                 visible_elements=visible,
                 known_domain_presets=known_presets,
                 pfvf_frame=pfvf_frame,
@@ -576,7 +605,7 @@ class DynamicScenarioRebuilder:
             AtomicActionPreset(
                 preset_id=f"auto_nav_cta_{uid}",
                 kind="find_and_tap",
-                intent="open_register_form" if target_intent == "register" else "open_login_form",
+                intent=goal_intent,
                 title_ru=f"Перейти на «{cta_label}» из меню навигации",
                 service_domain=norm_dom,
                 requires_capability="nav_drawer_open",
@@ -674,10 +703,18 @@ class LiveStepPreCheckGuard:
         burger_node = find_burger_menu_node(hierarchy)
         screen_sig = compute_screen_signature(hierarchy)
         rebuild_key = (run_id, step.block_id or step.id, screen_sig)
+        has_mapped_or_llm_nav = bool(service_domain.strip()) and (
+            self._rebuilder.service_map_store is not None or self._rebuilder.advisor is not None
+        )
+        has_clickable_controls = any(
+            not is_browser_omnibox_node(n) and n.clickable for n in hierarchy.nodes
+        )
 
         needs_form_navigation = False
         if isinstance(step, HumanTypeStep) and count_page_form_inputs(hierarchy) == 0:
-            if burger_node is not None and intent is not None:
+            if intent is not None and (
+                burger_node is not None or (has_mapped_or_llm_nav and has_clickable_controls)
+            ):
                 needs_form_navigation = True
         elif (
             isinstance(step, (HumanTapStep, WaitForElementStep))
@@ -707,6 +744,7 @@ class LiveStepPreCheckGuard:
                 return PreCheckVerdict(
                     action="inject_presets",
                     used_ai=used_ai,
+                    drift_detected=self._rebuilder.last_drift_detected,
                     reason_ru=reason_ru,
                     injected_presets=presets,
                 )
@@ -719,6 +757,7 @@ def build_dynamic_rebuild_record(
     trigger_step_id: str,
     service_domain: str,
     used_ai: bool,
+    drift_detected: bool = False,
     reason_ru: str,
     presets: list[AtomicActionPreset],
     injected_step_ids: list[str],
@@ -729,6 +768,7 @@ def build_dynamic_rebuild_record(
         trigger_step_id=trigger_step_id,
         service_domain=service_domain,
         used_ai=used_ai,
+        drift_detected=drift_detected,
         reason_ru=reason_ru,
         injected_presets=[p.model_dump(mode="json") for p in presets],
         injected_step_ids=injected_step_ids,

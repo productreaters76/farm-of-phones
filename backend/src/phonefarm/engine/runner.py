@@ -1,6 +1,7 @@
 """ScenarioRunner Closed-Loop Control System (DSL v1.0-v1.5) with Strict 3-Tier Cascade,
 Step-by-Step Live Screen Pre-Check (`LiveStepPreCheckGuard`), Dynamic On-The-Fly Preset
-Rebuilding (`DynamicScenarioRebuilder`), Verified Selector Patch Persistence & Rollback,
+Rebuilding (`DynamicScenarioRebuilder`), Continuous Snapshot Recorder & 2-Phase Causal
+Service Action Map (`ServiceMapStore`), Verified Selector Patch Persistence & Rollback,
 Self-Learning Memory (`LlmExperienceStore`), PostgreSQL `ActionPresetVault`, Stuck Screen /
 Loop Guard, Post-Type Field Verification, Post-Fitts' Law CLS Coordinate Re-Verification,
 Safety Interlock (`CAPTCHA` / `2FA`), and 3-Level Verification.
@@ -13,7 +14,7 @@ import contextlib
 import time
 import uuid
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from phonefarm.ai.experience import LlmExperienceStore
 from phonefarm.ai.modules import RuntimeModuleController
@@ -21,11 +22,10 @@ from phonefarm.dal.registry import DeviceRegistry
 from phonefarm.domain.action_presets import (
     ActionPresetVault,
     AtomicActionPreset,
-    compile_presets_to_steps,
     step_to_atomic_preset,
 )
 from phonefarm.domain.entity_vault import EntityVaultDB, normalize_service_domain
-from phonefarm.domain.pfdp import UiNode
+from phonefarm.domain.pfdp import ScreenHierarchyPayload, UiNode
 from phonefarm.domain.scenario import (
     COMPLETE_STEP_ID,
     AiBranchStep,
@@ -56,6 +56,7 @@ from phonefarm.engine._runner_models import (
     ConfigOverrideRecord,
     ControlTierKind,
     DomainHijackError,
+    ExecutionStrategyName,
     PauseReasonKind,
     RunLogEntry,
     RunState,
@@ -83,6 +84,12 @@ from phonefarm.engine.incidents import (
 from phonefarm.engine.precheck import (
     LiveStepPreCheckGuard,
     build_dynamic_rebuild_record,
+    is_boot_or_loading_screen,
+)
+from phonefarm.engine.service_map import (
+    ContinuousSnapshotRecorder,
+    ScreenSnapshotDto,
+    ServiceMapStore,
 )
 from phonefarm.vision.ocr import LocalPfvfOcrEngine, OcrEngine
 
@@ -92,6 +99,7 @@ __all__ = [
     "ConfigOverrideRecord",
     "ControlTierKind",
     "DomainHijackError",
+    "ExecutionStrategyName",
     "PauseReasonKind",
     "RunLogEntry",
     "RunManager",
@@ -106,7 +114,61 @@ __all__ = [
 ]
 
 
+def _infer_scenario_primary_domain(
+    scenario: ScenarioDefinition,
+    variables: dict[str, str],
+) -> str:
+    for step in scenario.steps:
+        if step.service_domain.strip():
+            dom = normalize_service_domain(step.service_domain)
+            if dom != "generic":
+                return dom
+        if isinstance(step, LaunchAppStep) and step.screen_hint:
+            rendered = render_template(step.screen_hint, variables)
+            if rendered.startswith(("http://", "https://")):
+                dom = normalize_service_domain(rendered)
+                if dom != "generic":
+                    return dom
+    return ""
+
+
 class _ActiveRunContext(_BaseRunExecutionMixin):
+    def __init__(
+        self,
+        *,
+        service_map_store: ServiceMapStore | None = None,
+        snapshot_recorder: ContinuousSnapshotRecorder | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(**kwargs)
+        self.service_map_store = service_map_store
+        self.snapshot_recorder = snapshot_recorder
+        self._compiled_step_presets: dict[str, AtomicActionPreset] = {}
+        self._seen_snapshot_ids: set[str] = set()
+        self._last_causal_action_id: str = ""
+
+    def _record_live_snapshot(
+        self,
+        step: ScenarioStep,
+        hierarchy: ScreenHierarchyPayload | None,
+    ) -> ScreenSnapshotDto | None:
+        if (
+            self.snapshot_recorder is None
+            or hierarchy is None
+            or is_boot_or_loading_screen(hierarchy)
+        ):
+            return None
+        dom = self._resolve_guard_service_domain(step) or self._infer_step_domain(step)
+        snap = self.snapshot_recorder.capture_snapshot(
+            service_domain=dom,
+            hierarchy=hierarchy,
+            pfvf_frame=self.driver.latest_frame,
+        )
+        if snap is not None and snap.snapshot_id not in self._seen_snapshot_ids:
+            self._seen_snapshot_ids.add(snap.snapshot_id)
+            self.state.recorded_snapshots_count = len(self._seen_snapshot_ids)
+        return snap
+
     async def _run_live_precheck_if_enabled(
         self,
         idx: int,
@@ -116,7 +178,8 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
             return "proceed"
 
         if isinstance(step, BranchOnElementStep):
-            await self._wait_until_page_not_booting(max_wait_ms=2500)
+            h_branch = await self._wait_until_page_not_booting(max_wait_ms=2500)
+            self._record_live_snapshot(step, h_branch)
             return "proceed"
 
         if not isinstance(
@@ -133,6 +196,7 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
 
         hierarchy = await self._wait_until_page_not_booting(max_wait_ms=2500)
         self._assert_hierarchy_domain_guard(step, hierarchy)
+        self._record_live_snapshot(step, hierarchy)
         rendered_sel = step.selector.render(self.state.variables)
         is_submit_tap = (
             isinstance(step, HumanTapStep) and "submit" in f"{step.id} {step.title}".lower()
@@ -155,6 +219,7 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
         )
         if verdict.action == "wait_page_ready":
             hierarchy = await self._wait_until_page_not_booting(max_wait_ms=3500)
+            self._record_live_snapshot(step, hierarchy)
             direct_node = self._match_selector_in_snapshot(
                 rendered_sel,
                 hierarchy,
@@ -180,33 +245,40 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
             return "skip_already_satisfied"
 
         if verdict.action == "inject_presets" and verdict.injected_presets:
-            compiled_steps = compile_presets_to_steps(
-                verdict.injected_presets,
-                block_id=step.block_id,
-                block_title=step.block_title,
-                service_id=step.service_id,
-                fault_policy=step.fault_policy,
-            )
             existing_ids = set(self._step_index_map.keys())
             reb_num = len(self.state.dynamic_rebuilds) + 1
             unique_steps: list[ScenarioStep] = []
-            for c_idx, c_step in enumerate(compiled_steps):
-                cand_id = c_step.id
-                if cand_id in existing_ids:
-                    cand_id = f"{cand_id}__dyn{reb_num}_{c_idx + 1}"
-                    c_step = c_step.model_copy(update={"id": cand_id})
-                existing_ids.add(cand_id)
-                unique_steps.append(c_step)
+            c_counter = 0
+            for preset in verdict.injected_presets:
+                preset_steps = preset.to_scenario_steps(
+                    block_id=step.block_id,
+                    block_title=step.block_title,
+                    service_id=step.service_id,
+                    fault_policy=step.fault_policy,
+                )
+                for c_step in preset_steps:
+                    c_counter += 1
+                    cand_id = c_step.id
+                    if cand_id in existing_ids:
+                        cand_id = f"{cand_id}__dyn{reb_num}_{c_counter}"
+                        c_step = c_step.model_copy(update={"id": cand_id})
+                    existing_ids.add(cand_id)
+                    self._compiled_step_presets[cand_id] = preset
+                    unique_steps.append(c_step)
 
             self.runtime_steps[idx:idx] = unique_steps
             self._step_index_map = {st.id: i for i, st in enumerate(self.runtime_steps)}
             self.state.total_steps = len(self.runtime_steps)
+
+            if verdict.drift_detected:
+                self.state.map_drift_recoveries += 1
 
             dom = self._resolve_guard_service_domain(step) or self._infer_step_domain(step)
             reb_rec = build_dynamic_rebuild_record(
                 trigger_step_id=step.id,
                 service_domain=dom,
                 used_ai=verdict.used_ai,
+                drift_detected=verdict.drift_detected,
                 reason_ru=verdict.reason_ru,
                 presets=verdict.injected_presets,
                 injected_step_ids=[s.id for s in unique_steps],
@@ -220,9 +292,14 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
                     action="inject_presets",
                     reason=verdict.reason_ru,
                 )
+            mode_tag = (
+                "⚡ Карта Дерева Действий"
+                if not verdict.used_ai and self.state.execution_strategy == "fast_mapped_run"
+                else "🔄 Пересборка сценария налету"
+            )
             self.add_log(
-                "warning",
-                f"[{idx + 1}/{self.state.total_steps}] 🔄 Пересборка сценария налету "
+                "info" if not verdict.used_ai else "warning",
+                f"[{idx + 1}/{self.state.total_steps}] {mode_tag} "
                 f"(+{len(unique_steps)} шаг.): {verdict.reason_ru}",
                 step.id,
             )
@@ -356,6 +433,12 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
                 "action": step.action,
             }
         )
+
+        before_snap: ScreenSnapshotDto | None = None
+        if self.snapshot_recorder is not None and isinstance(
+            step, (HumanTapStep, ScrollToElementStep)
+        ):
+            before_snap = self._record_live_snapshot(step, self.driver.latest_hierarchy)
 
         if isinstance(step, BranchOnElementStep):
             rendered_cases = [
@@ -563,6 +646,7 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
             self._last_launch_mono = time.monotonic()
             self._confirmed_current_block_domain = False
             self._typed_since_last_nav = False
+            self._last_causal_action_id = ""
             await self.scaled_sleep_ms(self.synth.compute_reading_pause_ms())
             jump_target = step.next_step_id
 
@@ -1010,6 +1094,33 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
                 )
                 jump_target = step.exit_goto
 
+        if self.snapshot_recorder is not None:
+            if isinstance(step, HumanTapStep) or (
+                isinstance(step, ScrollToElementStep) and step.tap_when_found
+            ):
+                if before_snap is None:
+                    before_snap = self._record_live_snapshot(step, self.driver.latest_hierarchy)
+                post_h = await self.driver.request_hierarchy()
+                self.driver.latest_hierarchy = post_h
+                after_snap = self._record_live_snapshot(step, post_h)
+                step_preset = self._compiled_step_presets.get(step.id) or step_to_atomic_preset(
+                    step
+                )
+                step_dur = int((time.monotonic() - t0) * 1000)
+                edge = self.snapshot_recorder.record_transition(
+                    service_domain=self._resolve_guard_service_domain(step)
+                    or self._infer_step_domain(step),
+                    before_snapshot=before_snap,
+                    after_snapshot=after_snap,
+                    preset=step_preset,
+                    parent_action_id=self._last_causal_action_id,
+                    step_duration_ms=step_dur,
+                )
+                if edge is not None:
+                    self._last_causal_action_id = edge.action_id
+            elif isinstance(step, (AssertElementStep, WaitForElementStep)):
+                self._record_live_snapshot(step, self.driver.latest_hierarchy)
+
         should_verify_blk = not (isinstance(step, LoopGateStep) and jump_target == step.loop_goto)
         if should_verify_blk:
             await self._evaluate_block_verification(step)
@@ -1032,10 +1143,15 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
     async def run(self) -> None:
         has_visual_blocks = bool(self.scenario.blocks)
         mode_label = self.module_controller.compute_mode_label_ru()
+        strat_suffix = ""
+        if self.state.execution_strategy == "recon_first_run":
+            strat_suffix = " · 🔍 1-й прогон: изучение слепков и построение Дерева Действий"
+        elif self.state.execution_strategy == "fast_mapped_run":
+            strat_suffix = " · ⚡ Быстрый проход по сохранённому Дереву Действий PostgreSQL"
         self.add_log(
             "info",
             f"Запущен сценарий «{self.scenario.name}» на устройстве {self.driver.device_id} "
-            f"[Режим: {mode_label}]",
+            f"[Режим: {mode_label}{strat_suffix}]",
         )
         self.broadcast_status()
         try:
@@ -1625,6 +1741,8 @@ class RunManager:
         experience_store: LlmExperienceStore | None = None,
         preset_vault: ActionPresetVault | None = None,
         precheck_guard: LiveStepPreCheckGuard | None = None,
+        service_map_store: ServiceMapStore | None = None,
+        snapshot_recorder: ContinuousSnapshotRecorder | None = None,
         apps_dir: Path | None = None,
         delay_scale: float = 1.0,
         auto_persist_overrides: bool | None = None,
@@ -1646,6 +1764,12 @@ class RunManager:
         self._experience_store = experience_store
         self._preset_vault = preset_vault
         self._precheck_guard = precheck_guard
+        self._service_map_store = service_map_store
+        self._snapshot_recorder = snapshot_recorder or (
+            ContinuousSnapshotRecorder(map_store=service_map_store)
+            if service_map_store is not None
+            else None
+        )
         self._default_delay_scale = max(0.0, delay_scale)
         self._default_auto_persist_overrides = auto_persist_overrides
         default_apps = Path(__file__).resolve().parents[4] / "apps"
@@ -1680,6 +1804,10 @@ class RunManager:
     @property
     def precheck_guard(self) -> LiveStepPreCheckGuard | None:
         return self._precheck_guard
+
+    @property
+    def service_map_store(self) -> ServiceMapStore | None:
+        return self._service_map_store
 
     def get_run(self, run_id: str) -> RunState | None:
         ctx = self._runs.get(run_id)
@@ -1747,6 +1875,16 @@ class RunManager:
             for k, v in variables.items():
                 merged_vars[k] = str(v)
 
+        exec_strategy: ExecutionStrategyName = "standard"
+        if self._service_map_store is not None:
+            prim_dom = _infer_scenario_primary_domain(scenario, merged_vars)
+            if prim_dom and prim_dom != "generic":
+                exec_strategy = (
+                    "fast_mapped_run"
+                    if self._service_map_store.has_verified_domain_map(prim_dom)
+                    else "recon_first_run"
+                )
+
         effective_delay_scale = (
             self._default_delay_scale if delay_scale is None else max(0.0, delay_scale)
         )
@@ -1766,6 +1904,7 @@ class RunManager:
             scenario_id=scenario.id,
             scenario_name=scenario.name,
             status="running",
+            execution_strategy=exec_strategy,
             active_tier="tier1_algorithm",
             current_step_index=0,
             total_steps=len(scenario.steps),
@@ -1786,6 +1925,8 @@ class RunManager:
             experience_store=self._experience_store,
             preset_vault=self._preset_vault,
             precheck_guard=self._precheck_guard,
+            service_map_store=self._service_map_store,
+            snapshot_recorder=self._snapshot_recorder,
             apps_dir=self._apps_dir,
             delay_scale=effective_delay_scale,
             pause_on_error=pause_on_error,

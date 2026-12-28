@@ -1,6 +1,6 @@
 """FastAPI application providing REST endpoints, `/ws/device` (PFDP/1.0), `/ws/dashboard`,
-PostgreSQL EntityVaultDB & ActionPresetVault endpoints, Office LAN Password Auth, LLM Telemetry,
-Self-Learning Experience API, Live Pre-Check Rebuilder, and Runtime JSON Overrides.
+PostgreSQL EntityVaultDB, ActionPresetVault & ServiceMapStore endpoints, Office LAN Password Auth,
+LLM Telemetry, Self-Learning Experience API, Live Pre-Check Rebuilder, and Runtime JSON Overrides.
 """
 
 from __future__ import annotations
@@ -113,6 +113,7 @@ from phonefarm.engine.runner import (
     install_apk_on_registered_device,
     resolve_safe_apk_path,
 )
+from phonefarm.engine.service_map import ServiceMapStore
 from phonefarm.motorics.synthesizer import HumanMotoricsSynthesizer
 from phonefarm.vision.ocr import LocalPfvfOcrEngine, OcrEngine
 
@@ -407,6 +408,7 @@ def create_app(
     entity_vault: EntityVaultDB | None = None,
     experience_store: LlmExperienceStore | None = None,
     preset_vault: ActionPresetVault | None = None,
+    service_map_store: ServiceMapStore | None = None,
     precheck_guard: LiveStepPreCheckGuard | None = None,
     scenario_chat_store: ScenarioChatStore | None = None,
     registry: DeviceRegistry | None = None,
@@ -470,6 +472,9 @@ def create_app(
         dsn=effective_pg_dsn or None,
         catalog_path=resolved_atomic_catalog if resolved_atomic_catalog.is_file() else None,
     )
+    active_service_map_store = service_map_store or ServiceMapStore(
+        dsn=effective_pg_dsn or None,
+    )
 
     coach_supervisor = AiSupervisorAdvisor.from_settings(
         active_settings,
@@ -482,6 +487,7 @@ def create_app(
         rebuilder=DynamicScenarioRebuilder(
             advisor=coach_supervisor,
             preset_vault=active_preset_vault,
+            service_map_store=active_service_map_store,
         )
     )
     default_apps_dir = repo_root / "apps"
@@ -586,6 +592,7 @@ def create_app(
             experience_store=active_experience_store,
             preset_vault=active_preset_vault,
             precheck_guard=active_precheck_guard,
+            service_map_store=active_service_map_store,
             apps_dir=active_apps_dir,
         )
     )
@@ -599,6 +606,7 @@ def create_app(
     app.state.entity_vault = active_entity_vault
     app.state.experience_store = active_experience_store
     app.state.preset_vault = active_preset_vault
+    app.state.service_map_store = active_service_map_store
     app.state.precheck_guard = active_precheck_guard
     app.state.json_block_catalog = json_block_catalog
     app.state.incident_store = active_incident_store
@@ -614,7 +622,7 @@ def create_app(
     app.state.ocr_engine = active_ocr
     app.state.apps_dir = active_apps_dir
 
-    app.include_router(build_v3_presets_router(active_preset_vault))
+    app.include_router(build_v3_presets_router(active_preset_vault, active_service_map_store))
 
     @app.get("/api/health")
     async def get_health() -> dict[str, Any]:
