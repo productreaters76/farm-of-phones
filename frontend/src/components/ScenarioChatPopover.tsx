@@ -4,6 +4,7 @@ import type {
   PipelineBlock,
   ScenarioChatMessageDto,
   ScenarioPresetSpec,
+  ServiceDocSummaryDto,
   ServiceMapSummaryDto,
   StoredActionPresetDto,
 } from "../types/protocol";
@@ -20,7 +21,9 @@ interface Props {
   presets: ScenarioPresetSpec[];
   actionPresets?: StoredActionPresetDto[];
   serviceMaps?: ServiceMapSummaryDto[];
+  serviceDocs?: ServiceDocSummaryDto[];
   onApplyActionPreset?: (preset: StoredActionPresetDto) => void;
+  onCompileLinearScenario?: (serviceKey: string) => void;
   sessionId: string | null;
   messages: ScenarioChatMessageDto[];
   mode: ChatRequestedMode;
@@ -69,7 +72,9 @@ export const ScenarioChatPopover: React.FC<Props> = ({
   presets,
   actionPresets = [],
   serviceMaps = [],
+  serviceDocs = [],
   onApplyActionPreset,
+  onCompileLinearScenario,
   sessionId,
   messages,
   mode,
@@ -123,7 +128,7 @@ export const ScenarioChatPopover: React.FC<Props> = ({
             💬 Чат-архитектор сценариев ({aiModel || "grok-4.7"})
           </strong>
           <div className="popover-sub">
-            База Знаний v3.0 · 6 LLM Skills · JSON-пресеты и Деревья Действий PostgreSQL
+            База Знаний v4.0 · 9 LLM Skills · 100% Кешируемая Основа · Линейные блоки по памяти PostgreSQL
             {sessionId ? ` · сессия ${sessionId.slice(0, 12)}` : ""}
           </div>
         </div>
@@ -172,6 +177,19 @@ export const ScenarioChatPopover: React.FC<Props> = ({
             >
               🔄 Пересоздать с нуля
             </button>
+            <button
+              type="button"
+              data-testid="chat-explore-interface-btn"
+              className="chat-mode-pill"
+              disabled={submitting}
+              onClick={() => {
+                const targetTxt = prompt.trim() || "текущего экрана";
+                void triggerSubmit(false, `Изучи интерфейс ${targetTxt}`);
+              }}
+              title="Безопасно изучить интерфейс сайта или Android-приложения (с раскрытием меню ☰) и сохранить документацию в PostgreSQL"
+            >
+              🔍 Изучить интерфейс
+            </button>
           </div>
         </div>
 
@@ -191,11 +209,42 @@ export const ScenarioChatPopover: React.FC<Props> = ({
           ))}
         </div>
 
-        {(serviceMaps.length > 0 || actionPresets.length > 0) && (
+        {(serviceDocs.length > 0 || serviceMaps.length > 0 || actionPresets.length > 0) && (
           <div
             className="pg-presets-and-trees-box"
             data-testid="pg-presets-and-trees-panel"
           >
+            {serviceDocs.length > 0 && (
+              <div className="pg-maps-row">
+                <div className="popover-sub">
+                  📚 <strong>Документация сервисов → Готовые линейные сценарии:</strong>
+                </div>
+                <div className="scenario-chat-quick-strip">
+                  {serviceDocs.slice(0, 6).map((sd) => (
+                    <button
+                      key={sd.service_key}
+                      type="button"
+                      data-testid={`compile-linear-blocks-btn-${sd.service_key}`}
+                      className="chat-quick-chip"
+                      onClick={() => {
+                        if (onCompileLinearScenario) {
+                          onCompileLinearScenario(sd.service_key);
+                        } else {
+                          setSelectedPresetId(null);
+                          setPrompt(
+                            `Собери готовый линейный сценарий по изученному интерфейсу ${sd.service_key}`
+                          );
+                        }
+                      }}
+                      title={`Собрать готовый линейный сценарий из обычных блоков для ${sd.display_name} (${sd.navigation_pattern}, v${sd.doc_version})`}
+                    >
+                      🧱 Линейный сценарий: {sd.display_name} ({sd.service_key})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {serviceMaps.length > 0 && (
               <div className="pg-maps-row">
                 <div className="popover-sub">

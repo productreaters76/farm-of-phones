@@ -52,7 +52,12 @@ ScreenRoleKind = Literal[
     "security_gate",
 ]
 
-ExecutionStrategyKind = Literal["standard", "recon_first_run", "fast_mapped_run"]
+ExecutionStrategyKind = Literal[
+    "standard",
+    "recon_first_run",
+    "fast_mapped_run",
+    "full_rerun_ai_and_operator",
+]
 
 _REGISTER_CTA_HINTS: tuple[str, ...] = (
     "create account",
@@ -449,9 +454,7 @@ def build_screen_snapshot(
                     label=lbl,
                     kind="find_and_tap",
                     locked=False,
-                    requires_parent_action=(
-                        "submit_form" if role == "account_dashboard" else None
-                    ),
+                    requires_parent_action=("submit_form" if role == "account_dashboard" else None),
                     selector={"text": node.text} if node.text else {},
                 )
             )
@@ -851,6 +854,16 @@ class ServiceMapStore:
                 (norm_dom,),
             )
         return [self._row_to_edge(r) for r in rows]
+
+    def invalidate_domain_map(self, domain: str) -> int:
+        norm_dom = normalize_service_domain(domain)
+        if not norm_dom or norm_dom == "generic":
+            return 0
+        with self._lock:
+            return self._db.execute(
+                "DELETE FROM service_navigation_maps WHERE service_domain = %s",
+                (norm_dom,),
+            )
 
     def has_verified_domain_map(self, domain: str) -> bool:
         if not domain.strip():

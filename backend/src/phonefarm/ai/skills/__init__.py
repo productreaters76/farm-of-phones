@@ -1,6 +1,6 @@
-"""Modular `LLM Skills` Registry (`LlmSkillsRegistry`, `Track 21`) providing structured,
-versioned reasoning skills injected into PhoneFarm's Tier-2 Pre-Check Rebuilder,
-Closed-Loop Supervisor Advisor, and Conversational Scenario Architect (`v3.0`).
+"""Modular `LLM Skills` Registry (`LlmSkillsRegistry`, `Track 21` + `Track 25`) providing 9
+structured, versioned reasoning skills unified with PhoneFarm's 100% Prefix-Cached Universal
+Foundation (`v4.0`).
 """
 
 from __future__ import annotations
@@ -144,11 +144,62 @@ def _build_default_llm_skills() -> list[LlmSkillSpec]:
                 ),
             ],
         ),
+        LlmSkillSpec(
+            skill_id="service_documentation_and_interface_explorer",
+            code="SKILL_07",
+            title_ru="Живая документация сервисов (`ServiceDocVault`) и обход «Изучи интерфейс»",
+            targets=["precheck_rebuilder", "supervisor_advisor", "scenario_architect"],
+            directives=[
+                (
+                    "For every new website or Android APK (`app:<package>`), maintain structured "
+                    "documentation in PostgreSQL `ServiceDocVault` and Markdown passports."
+                ),
+                (
+                    "On `explore_interface`, safely reveal non-destructive drawers (`☰`) and "
+                    "correlate discovered controls with standard tasks (`login`, `register`, "
+                    "`create_item`, `search`, `open_profile`)."
+                ),
+            ],
+        ),
+        LlmSkillSpec(
+            skill_id="verified_operator_teaching_and_drift_rerun",
+            code="SKILL_08",
+            title_ru="Скриншот -> AI -> Верификация Оператора -> Полный перепрогон при дрейфе",
+            targets=["supervisor_advisor", "scenario_architect"],
+            directives=[
+                (
+                    "On error, always inspect live screenshot + UI tree first; only escalate to "
+                    "Human Operator with visual diagnosis & question when autonomous healing fails."
+                ),
+                (
+                    "Replay and double-check operator guidance before committing "
+                    "`operator_verified` to permanent memory; on UI drift at a learned step, "
+                    "invalidate stale memory and rerun from Step 0 (`full_rerun_ai_and_operator`)."
+                ),
+            ],
+        ),
+        LlmSkillSpec(
+            skill_id="cached_foundation_and_linear_ordinary_blocks",
+            code="SKILL_09",
+            title_ru="100% кешируемая основа LLM и компиляция в готовые линейные обычные блоки",
+            targets=["precheck_rebuilder", "supervisor_advisor", "scenario_architect"],
+            directives=[
+                (
+                    "Keep `system_prompt` 100% static across all services via "
+                    "`30_UNIVERSAL_CACHED_LLM_FOUNDATION_PROMPT.md` and pass only the single "
+                    "target service's PostgreSQL slice in `scoped_service_context`."
+                ),
+                (
+                    "Compile studied service memory into clean, deterministic LINEAR pipelines "
+                    "of ordinary blocks (`PipelineBlock[]`: `atomic_step` / `service_action`)."
+                ),
+            ],
+        ),
     ]
 
 
 class LlmSkillsRegistry:
-    """Registry of modular `LLM Skills` rendered into PhoneFarm v3.0 system prompts."""
+    """Registry of modular `LLM Skills` rendered into PhoneFarm v4.0 prompts & KB."""
 
     def __init__(self, skills: list[LlmSkillSpec] | None = None) -> None:
         items = skills if skills is not None else _build_default_llm_skills()
@@ -169,7 +220,7 @@ class LlmSkillsRegistry:
 
     def render_prompt_section(self, target: LlmSkillTargetKind = "all") -> str:
         selected = self.list_skills(target)
-        lines: list[str] = ["=== ACTIVE LLM SKILLS (PhoneFarm v3.0) ==="]
+        lines: list[str] = ["=== ACTIVE LLM SKILLS (PhoneFarm v4.0) ==="]
         for sk in selected:
             lines.append(f"[{sk.code} · {sk.skill_id}] {sk.title_ru}:")
             for directive in sk.directives:

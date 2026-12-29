@@ -26,7 +26,12 @@ RunStatus = Literal[
     "stopped",
 ]
 
-ExecutionStrategyName = Literal["standard", "recon_first_run", "fast_mapped_run"]
+ExecutionStrategyName = Literal[
+    "standard",
+    "recon_first_run",
+    "fast_mapped_run",
+    "full_rerun_ai_and_operator",
+]
 
 ControlTierKind = Literal["tier1_algorithm", "tier2_ai", "tier3_operator"]
 PauseReasonKind = Literal[
@@ -247,6 +252,7 @@ class RunState(BaseModel):
     execution_strategy: ExecutionStrategyName = "standard"
     recorded_snapshots_count: int = 0
     map_drift_recoveries: int = 0
+    drift_full_rerun_count: int = 0
     active_tier: ControlTierKind = "tier1_algorithm"
     pause_reason: PauseReasonKind | None = None
     security_hint_ru: str | None = None

@@ -24,7 +24,9 @@ import type {
   ScenarioGraphDto,
   ScenarioIncidentDto,
   ScenarioPresetSpec,
+  CompiledLinearScenarioResponseDto,
   ScenarioSummary,
+  ServiceDocSummaryDto,
   ServiceMapSummaryDto,
   ServiceSpec,
   StoredActionPresetDto,
@@ -167,6 +169,34 @@ export const apiClient = {
     ),
 
   listServiceMaps: () => requestJson<ServiceMapSummaryDto[]>("/api/service-maps"),
+
+  listServiceDocs: () => requestJson<ServiceDocSummaryDto[]>("/api/service-docs"),
+
+  exploreServiceInterface: (payload: {
+    target: string;
+    device_id?: string | null;
+    task_hint_ru?: string;
+  }) =>
+    requestJson<Record<string, unknown>>("/api/service-docs/explore", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  compileLinearServiceScenario: (
+    serviceKey: string,
+    payload: { intent?: string; goal_ru?: string; save_to_catalog?: boolean } = {}
+  ) =>
+    requestJson<CompiledLinearScenarioResponseDto>(
+      `/api/service-docs/${encodeURIComponent(serviceKey)}/compile-linear-scenario`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          intent: payload.intent ?? "login",
+          goal_ru: payload.goal_ru ?? "",
+          save_to_catalog: payload.save_to_catalog ?? true,
+        }),
+      }
+    ),
 
   compileBlocks: (req: BlockCompileRequest) =>
     requestJson<ScenarioDetail>("/api/blocks/compile", {
@@ -362,10 +392,21 @@ export const apiClient = {
       method: "POST",
     }),
 
-  resolveRun: (runId: string, decision: IncidentDecisionAction, note: string = "") =>
+  resolveRun: (
+    runId: string,
+    decision: IncidentDecisionAction,
+    note: string = "",
+    operatorGuidance: string = ""
+  ) =>
     requestJson<RunState>(`/api/runs/${encodeURIComponent(runId)}/resolve`, {
       method: "POST",
-      body: JSON.stringify({ decision, note }),
+      body: JSON.stringify({
+        decision,
+        note,
+        ...(operatorGuidance.trim()
+          ? { operator_guidance: operatorGuidance.trim() }
+          : {}),
+      }),
     }),
 
   provideRunCredentials: (runId: string, payload: ProvideRunCredentialsPayload) =>

@@ -16,6 +16,7 @@ import type {
   ScenarioPresetSpec,
   ScenarioSummary,
   ServiceActionSpec,
+  ServiceDocSummaryDto,
   ServiceMapSummaryDto,
   ServiceSpec,
   SessionPolicyKind,
@@ -74,7 +75,9 @@ interface Props {
   presets: ScenarioPresetSpec[];
   actionPresets?: StoredActionPresetDto[];
   serviceMaps?: ServiceMapSummaryDto[];
+  serviceDocs?: ServiceDocSummaryDto[];
   onApplyActionPreset?: (preset: StoredActionPresetDto) => void;
+  onCompileLinearScenario?: (serviceKey: string) => void;
   graph: ScenarioGraphDto;
   blocks: PipelineBlock[];
   onChangeBlocks: (nextBlocks: PipelineBlock[]) => void;
@@ -147,7 +150,9 @@ export const ScenarioFlowCanvas: React.FC<Props> = ({
   presets,
   actionPresets = [],
   serviceMaps = [],
+  serviceDocs = [],
   onApplyActionPreset,
+  onCompileLinearScenario,
   graph,
   blocks,
   onChangeBlocks,
@@ -2022,6 +2027,11 @@ export const ScenarioFlowCanvas: React.FC<Props> = ({
             presets={presets}
             actionPresets={actionPresets}
             serviceMaps={serviceMaps}
+            serviceDocs={serviceDocs}
+            onCompileLinearScenario={(svcKey) => {
+              markCanvasIdleOnEdit();
+              onCompileLinearScenario?.(svcKey);
+            }}
             onApplyActionPreset={(presetDto) => {
               markCanvasIdleOnEdit();
               onApplyActionPreset?.(presetDto);
@@ -2140,13 +2150,15 @@ export const ScenarioFlowCanvas: React.FC<Props> = ({
                   className="meta-badge"
                   title="Двухфазный режим: 1-й прогон изучает слепки и строит Дерево Действий в PostgreSQL, со 2-го прогона идёт быстро по карте"
                 >
-                  {activeRun.execution_strategy === "fast_mapped_run"
-                    ? "⚡ Быстро по Дереву Действий PostgreSQL"
-                    : `🔍 1-й прогон: изучение слепков${
-                        activeRun.recorded_snapshots_count
-                          ? ` (${activeRun.recorded_snapshots_count})`
-                          : ""
-                      }`}
+                  {activeRun.execution_strategy === "full_rerun_ai_and_operator"
+                    ? "🔄 Полный перепрогон: переобучение AI + Оператор"
+                    : activeRun.execution_strategy === "fast_mapped_run"
+                      ? "⚡ Быстро по Дереву Действий PostgreSQL"
+                      : `🔍 1-й прогон: изучение слепков${
+                          activeRun.recorded_snapshots_count
+                            ? ` (${activeRun.recorded_snapshots_count})`
+                            : ""
+                        }`}
                 </span>
               )}
           </div>

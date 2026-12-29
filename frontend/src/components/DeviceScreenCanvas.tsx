@@ -32,7 +32,11 @@ interface Props {
   onConnectAdb: (serial: string) => void;
   device: DeviceSnapshot | null;
   activeRun: RunState | null;
-  onResolveRun: (decision: IncidentDecisionAction, note: string) => void;
+  onResolveRun: (
+    decision: IncidentDecisionAction,
+    note: string,
+    operatorGuidance?: string
+  ) => void;
   onProvideRunCredentials?: (payload: ProvideRunCredentialsPayload) => Promise<void>;
   latestFrame: DecodedPfvfFrame | null;
   overlay: MotoricsOverlay | null;
@@ -101,6 +105,7 @@ export const DeviceScreenCanvas: React.FC<Props> = ({
   const [showAdbConnect, setShowAdbConnect] = useState<boolean>(false);
   const [adbSerial, setAdbSerial] = useState<string>("emulator-5554");
   const [operatorNote, setOperatorNote] = useState<string>("");
+  const [operatorGuidance, setOperatorGuidance] = useState<string>("");
 
   // Missing-Credentials interactive prompt state
   const [credLogin, setCredLogin] = useState<string>("");
@@ -459,9 +464,15 @@ export const DeviceScreenCanvas: React.FC<Props> = ({
     setManualTextInput("");
   };
 
-  const triggerResolve = (decision: IncidentDecisionAction) => {
-    onResolveRun(decision, operatorNote);
+  const triggerResolve = (
+    decision: IncidentDecisionAction,
+    guidanceText: string = ""
+  ) => {
+    onResolveRun(decision, operatorNote, guidanceText);
     setOperatorNote("");
+    if (guidanceText) {
+      setOperatorGuidance("");
+    }
   };
 
   const handleSaveMissingCreds = async (e: React.FormEvent) => {
@@ -586,6 +597,34 @@ export const DeviceScreenCanvas: React.FC<Props> = ({
               "Выполните ручное действие на экране смартфона ниже и продолжите сценарий."}
           </p>
 
+          {(activeRun.ai_visual_diagnosis_ru ||
+            activeRun.operator_question_ru ||
+            (activeRun.ai_attempted_actions &&
+              activeRun.ai_attempted_actions.length > 0)) && (
+            <div
+              className="security-hint-pill"
+              data-testid="operator-ai-diagnosis-box"
+            >
+              {activeRun.ai_visual_diagnosis_ru && (
+                <div>
+                  <strong>📸 Скриншот AI:</strong> {activeRun.ai_visual_diagnosis_ru}
+                </div>
+              )}
+              {activeRun.ai_attempted_actions &&
+                activeRun.ai_attempted_actions.length > 0 && (
+                  <div>
+                    <strong>🤖 Попытки AI:</strong>{" "}
+                    {activeRun.ai_attempted_actions.join(" · ")}
+                  </div>
+                )}
+              {activeRun.operator_question_ru && (
+                <div>
+                  <strong>❓ Вопрос оператору:</strong> {activeRun.operator_question_ru}
+                </div>
+              )}
+            </div>
+          )}
+
           {isMissingCredentials && activeRun.credential_request ? (
             <form
               className="missing-creds-form"
@@ -637,6 +676,26 @@ export const DeviceScreenCanvas: React.FC<Props> = ({
             </form>
           ) : (
             <>
+              <input
+                type="text"
+                data-testid="operator-guidance-input"
+                className="operator-note-input"
+                value={operatorGuidance}
+                onChange={(e) => setOperatorGuidance(e.target.value)}
+                placeholder='Совет агенту (напр.: Нажми кнопку "Continue with Email" — агент повторит и проверит)...'
+              />
+              {operatorGuidance.trim() && (
+                <div className="operator-decision-row">
+                  <button
+                    type="button"
+                    data-testid="operator-teach-and-verify-btn"
+                    className="btn btn-primary btn-compact"
+                    onClick={() => triggerResolve("retry_step", operatorGuidance)}
+                  >
+                    🤖 Повторить совет оператора, перепроверить и запомнить
+                  </button>
+                </div>
+              )}
               <input
                 type="text"
                 className="operator-note-input"

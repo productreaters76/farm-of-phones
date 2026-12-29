@@ -11,7 +11,11 @@ interface Props {
   onChangePauseOnError: (next: boolean) => void;
   onStart: () => void;
   onPause: () => void;
-  onResolve: (decision: IncidentDecisionAction, note: string) => void;
+  onResolve: (
+    decision: IncidentDecisionAction,
+    note: string,
+    operatorGuidance?: string
+  ) => void;
   onStop: () => void;
   onResetDevice: () => void;
   onManualTypeText: (text: string) => void;
@@ -36,6 +40,7 @@ export const RunControlsBar: React.FC<Props> = ({
   onPressSystemKey,
 }) => {
   const [operatorNote, setOperatorNote] = useState<string>("");
+  const [operatorGuidance, setOperatorGuidance] = useState<string>("");
   const [quickCardText, setQuickCardText] = useState<string>("");
 
   const status = activeRun?.status;
@@ -43,9 +48,15 @@ export const RunControlsBar: React.FC<Props> = ({
     status === "running" || status === "paused" || status === "paused_operator";
   const isPaused = status === "paused" || status === "paused_operator";
 
-  const triggerResolve = (decision: IncidentDecisionAction) => {
-    onResolve(decision, operatorNote);
+  const triggerResolve = (
+    decision: IncidentDecisionAction,
+    guidanceText: string = ""
+  ) => {
+    onResolve(decision, operatorNote, guidanceText);
     setOperatorNote("");
+    if (guidanceText) {
+      setOperatorGuidance("");
+    }
   };
 
   const handleQuickTypeSubmit = (e: React.FormEvent) => {
@@ -179,6 +190,22 @@ export const RunControlsBar: React.FC<Props> = ({
             </button>
           </form>
 
+          <input
+            type="text"
+            className="operator-note-input"
+            value={operatorGuidance}
+            onChange={(e) => setOperatorGuidance(e.target.value)}
+            placeholder='Подскажите агенту действие (напр.: Нажми "Sign in")...'
+          />
+          {operatorGuidance.trim() && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => triggerResolve("retry_step", operatorGuidance)}
+            >
+              🤖 Повторить совет оператора, перепроверить и запомнить
+            </button>
+          )}
           <input
             type="text"
             className="operator-note-input"

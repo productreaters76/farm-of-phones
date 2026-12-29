@@ -481,6 +481,64 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
                 source="operator_verified",
             )
 
+    def _resolve_step_service_key(self, step: ScenarioStep) -> str:
+        dom = self._resolve_guard_service_domain(step) or self._infer_step_domain(step)
+        if dom and dom != "generic":
+            return dom
+        for st in self.runtime_steps:
+            if isinstance(st, LaunchAppStep):
+                pkg = render_template(st.package, self.state.variables).strip()
+                if pkg and pkg != "com.android.chrome":
+                    return f"app:{pkg}"
+        return ""
+
+    def _step_relies_on_learned_service_memory(self, step: ScenarioStep) -> tuple[bool, str]:
+        if (
+            self.procedural_memory is None
+            and self.service_map_store is None
+            and self.service_doc_vault is None
+        ):
+            return False, ""
+        svc_key = self._resolve_step_service_key(step)
+        if not svc_key:
+            return False, ""
+        if self.state.execution_strategy == "fast_mapped_run":
+            return True, svc_key
+        if self.procedural_memory is not None:
+            active_procs = self.procedural_memory.list_procedures(
+                service_key=svc_key,
+                status="active",
+            )
+            if active_procs:
+                return True, svc_key
+        if self.entity_vault is not None and not svc_key.startswith("app:"):
+            suffix = _extract_step_suffix(step.id, step.block_id)
+            overrides = self.entity_vault.get_domain_profile(svc_key).step_overrides
+            if suffix in overrides:
+                return True, svc_key
+        return False, svc_key
+
+    def _invalidate_service_memory_for_drift(
+        self,
+        *,
+        service_key: str,
+        step: ScenarioStep,
+        exc: Exception,
+    ) -> None:
+        if self.procedural_memory is not None:
+            self.procedural_memory.invalidate_service_procedures(service_key)
+        if self.service_doc_vault is not None:
+            self.service_doc_vault.mark_needs_revalidation(
+                service_key,
+                reason_ru=f"Повторная ошибка на выученном шаге «{step.id}»: {exc}",
+            )
+        if not service_key.startswith("app:"):
+            if self.service_map_store is not None:
+                self.service_map_store.invalidate_domain_map(service_key)
+            if self.entity_vault is not None:
+                suffix = _extract_step_suffix(step.id, step.block_id)
+                self.entity_vault.remove_domain_step_override(service_key, suffix)
+
     def _persist_verified_procedural_memory_after_run(self) -> None:
         if self.procedural_memory is None or not self.auto_persist_overrides:
             return
@@ -521,6 +579,12 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
                 extracted_presets.append(conv)
         if not extracted_presets:
             return
+
+        if (
+            self.service_doc_vault is not None
+            and self.state.execution_strategy == "full_rerun_ai_and_operator"
+        ):
+            self.service_doc_vault.mark_verified(target_key)
 
         intent = normalize_action_intent(f"{self.scenario.name} {self.scenario.description}")
         self.procedural_memory.remember_procedure(
@@ -1797,6 +1861,66 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
                                 note=advice.reason or "AI-помощник: остановка на ошибку",
                             )
                             raise
+
+                    relies_on_mem, drift_svc_key = self._step_relies_on_learned_service_memory(step)
+                    if (
+                        relies_on_mem
+                        and drift_svc_key
+                        and self.state.drift_full_rerun_count < 1
+                        and not incident.requires_human_security_gate
+                    ):
+                        self._invalidate_service_memory_for_drift(
+                            service_key=drift_svc_key,
+                            step=step,
+                            exc=exc,
+                        )
+                        self.state.drift_full_rerun_count += 1
+                        self.state.map_drift_recoveries += 1
+                        self.state.execution_strategy = "full_rerun_ai_and_operator"
+                        self.pause_on_error = True
+                        self.state.pause_on_error = True
+                        self.auto_persist_overrides = True
+                        self.runtime_steps = [
+                            st_orig.model_copy(deep=True) for st_orig in self.scenario.steps
+                        ]
+                        self._step_index_map = {
+                            st_r.id: i_r for i_r, st_r in enumerate(self.runtime_steps)
+                        }
+                        self.state.total_steps = len(self.runtime_steps)
+                        ai_attempts_per_step.clear()
+                        domain_guard_attempts.clear()
+                        stuck_state_counts.clear()
+                        self._ai_attempted_per_step.clear()
+                        self._loop_counters.clear()
+                        self.incident_store.resolve_incident(
+                            incident.incident_id,
+                            decision="retry_step",
+                            resolved_by="ai_advisor",
+                            note=(
+                                "Дрейф интерфейса на выученном месте -> автоматический сброс "
+                                "на Шаг 0 и полный перепрогон через AI + Оператора"
+                            ),
+                        )
+                        self.add_log(
+                            "warning",
+                            f"🔄 На выученном шаге «{step.id}» сервиса «{drift_svc_key}» "
+                            "изменился интерфейс -> старая память помечена устаревшей, "
+                            "запущен полный перепрогон с Шага 0 через AI + Оператора!",
+                            step.id,
+                        )
+                        self.registry.publish_event(
+                            {
+                                "event": "run.drift.full_rerun",
+                                "run_id": self.state.run_id,
+                                "device_id": self.state.device_id,
+                                "service_key": drift_svc_key,
+                                "failed_step_id": step.id,
+                            }
+                        )
+                        self.broadcast_status()
+                        idx = 0
+                        came_from_explicit_jump = False
+                        continue
 
                     if (
                         step.fault_policy == "isolate_and_continue"

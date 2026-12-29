@@ -549,6 +549,8 @@ def create_app(
         experience_store=active_experience_store,
         preset_vault=active_preset_vault,
         service_map_store=active_service_map_store,
+        service_doc_vault=active_service_doc_vault,
+        procedural_memory=active_procedural_memory,
         skills_registry=active_skills_registry,
         apps_dir=active_apps_dir,
     )

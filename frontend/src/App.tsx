@@ -48,6 +48,7 @@ import {
   type ScenarioIncidentDto,
   type ScenarioPresetSpec,
   type ScenarioSummary,
+  type ServiceDocSummaryDto,
   type ServiceMapSummaryDto,
   type ServiceSpec,
   type StepTransitionRecord,
@@ -126,6 +127,7 @@ export const App: React.FC = () => {
   const [presets, setPresets] = useState<ScenarioPresetSpec[]>([]);
   const [actionPresets, setActionPresets] = useState<StoredActionPresetDto[]>([]);
   const [serviceMaps, setServiceMaps] = useState<ServiceMapSummaryDto[]>([]);
+  const [serviceDocs, setServiceDocs] = useState<ServiceDocSummaryDto[]>([]);
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>("");
   const [rawScenarioText, setRawScenarioText] = useState<string>("");
@@ -229,7 +231,7 @@ export const App: React.FC = () => {
 
   const refreshPresetsAndMaps = async () => {
     try {
-      const [apList, smList] = await Promise.all([
+      const [apList, smList, sdList] = await Promise.all([
         typeof apiClient.listActionPresets === "function"
           ? apiClient
               .listActionPresets()
@@ -238,9 +240,13 @@ export const App: React.FC = () => {
         typeof apiClient.listServiceMaps === "function"
           ? apiClient.listServiceMaps().catch(() => [] as ServiceMapSummaryDto[])
           : Promise.resolve([] as ServiceMapSummaryDto[]),
+        typeof apiClient.listServiceDocs === "function"
+          ? apiClient.listServiceDocs().catch(() => [] as ServiceDocSummaryDto[])
+          : Promise.resolve([] as ServiceDocSummaryDto[]),
       ]);
       if (Array.isArray(apList)) setActionPresets(apList);
       if (Array.isArray(smList)) setServiceMaps(smList);
+      if (Array.isArray(sdList)) setServiceDocs(sdList);
     } catch {
       // non-fatal
     }
@@ -1093,13 +1099,43 @@ export const App: React.FC = () => {
     setActiveRun(updated);
   };
 
-  const handleResolveRun = async (decision: IncidentDecisionAction, note: string) => {
+  const handleResolveRun = async (
+    decision: IncidentDecisionAction,
+    note: string,
+    operatorGuidance: string = ""
+  ) => {
     if (!activeRun) return;
     setErrorBanner(null);
     try {
-      const updated = await apiClient.resolveRun(activeRun.run_id, decision, note);
+      const updated = await apiClient.resolveRun(
+        activeRun.run_id,
+        decision,
+        note,
+        operatorGuidance
+      );
       setActiveRun(updated);
       await refreshIncidents();
+      if (operatorGuidance.trim()) {
+        void refreshPresetsAndMaps();
+      }
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleCompileLinearScenario = async (serviceKey: string) => {
+    setErrorBanner(null);
+    try {
+      const res = await apiClient.compileLinearServiceScenario(serviceKey, {
+        intent: "login",
+        save_to_catalog: true,
+      });
+      if (res.detail) {
+        applyScenarioDetail(res.detail);
+        upsertCatalogScenarioSummary(res.detail);
+      }
+      setAiSummaryNotice(res.summary_ru);
+      setAiGeneratorOpen(false);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : String(err));
     }
@@ -1378,7 +1414,9 @@ export const App: React.FC = () => {
         onConnectAdb={(serial) => void handleConnectAdb(serial)}
         device={selectedDevice}
         activeRun={activeRun}
-        onResolveRun={(decision, note) => void handleResolveRun(decision, note)}
+        onResolveRun={(decision, note, guidance) =>
+          void handleResolveRun(decision, note, guidance ?? "")
+        }
         onProvideRunCredentials={handleProvideRunCredentials}
         latestFrame={latestFrame}
         overlay={overlay}
@@ -1408,7 +1446,9 @@ export const App: React.FC = () => {
         presets={presets}
         actionPresets={actionPresets}
         serviceMaps={serviceMaps}
+        serviceDocs={serviceDocs}
         onApplyActionPreset={handleApplyActionPreset}
+        onCompileLinearScenario={(svcKey) => void handleCompileLinearScenario(svcKey)}
         graph={scenarioGraph}
         blocks={blocks}
         onChangeBlocks={(next) => void handleChangeBlocks(next)}

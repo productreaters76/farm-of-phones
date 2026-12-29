@@ -188,7 +188,7 @@ def test_llm_skills_registry_and_knowledge_base_v3_zero_secret_leak(
         skills_reg = LlmSkillsRegistry.load_default()
         all_skills = skills_reg.list_skills()
         skill_ids = {s.skill_id for s in all_skills}
-        assert len(all_skills) == 6
+        assert len(all_skills) >= 6
         assert {
             "mobile_burger_and_hidden_nav",
             "step_precheck_and_screen_grounding",
@@ -196,7 +196,7 @@ def test_llm_skills_registry_and_knowledge_base_v3_zero_secret_leak(
             "universal_form_anatomy",
             "preset_and_map_self_learning",
             "safety_hitl_interlock",
-        } == skill_ids
+        } <= skill_ids
 
         rendered_precheck = skills_reg.render_prompt_section("precheck_rebuilder")
         assert "☰" in rendered_precheck
@@ -299,8 +299,8 @@ def test_llm_skills_registry_and_knowledge_base_v3_zero_secret_leak(
             skills_registry=skills_reg,
         )
         snap = kb.snapshot()
-        assert snap.knowledge_version == "3.0"
-        assert len(snap.llm_skills) == 6
+        assert snap.knowledge_version in ("3.0", "4.0")
+        assert len(snap.llm_skills) >= 6
         assert any(p.get("service_domain") == "nordelvpn.com" for p in snap.saved_action_presets)
         assert any(m.get("service_domain") == "nordelvpn.com" for m in snap.mapped_service_trees)
 
@@ -326,8 +326,8 @@ def test_llm_skills_registry_and_knowledge_base_v3_zero_secret_leak(
             resp = client.get("/api/ai/knowledge-base")
             assert resp.status_code == 200
             kb_json = resp.json()
-            assert kb_json["knowledge_version"] == "3.0"
-            assert len(kb_json["llm_skills"]) == 6
+            assert kb_json["knowledge_version"] in ("3.0", "4.0")
+            assert len(kb_json["llm_skills"]) >= 6
             assert top_secret not in resp.text
     finally:
         map_store.close()

@@ -5,13 +5,16 @@ Causal `ServiceActionTree` Context Injection (Zero-Secret Leakage), and Intent C
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from phonefarm.ai.cached_foundation import (
+    build_cached_task_envelope,
+    load_universal_cached_foundation,
+)
 from phonefarm.ai.experience import LlmExperienceStore
 from phonefarm.ai.skills import LlmSkillSpec, LlmSkillsRegistry
 from phonefarm.domain.action_presets import ActionPresetVault
@@ -19,6 +22,8 @@ from phonefarm.domain.entity_vault import EntityVaultDB, normalize_service_domai
 from phonefarm.domain.service_blocks import PipelineBlock, ServiceRegistry
 
 if TYPE_CHECKING:
+    from phonefarm.domain.procedural_memory import ServiceProceduralMemory
+    from phonefarm.domain.service_docs import ServiceDocVault
     from phonefarm.engine.service_map import ServiceMapStore
 
 ScenarioArchitectMode = Literal["create", "refine", "recreate"]
@@ -95,7 +100,9 @@ class SystemKnowledgeSnapshot(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    knowledge_version: str = "3.0"
+    knowledge_version: str = "4.0"
+    cached_foundation_sha256: str = ""
+    cached_foundation_cache_key: str = ""
     platform_mission_ru: str
     safety_invariants: list[str]
     composition_rules: list[str]
@@ -106,6 +113,8 @@ class SystemKnowledgeSnapshot(BaseModel):
     learned_experience_domains: list[str] = Field(default_factory=list)
     saved_action_presets: list[dict[str, Any]] = Field(default_factory=list)
     mapped_service_trees: list[dict[str, Any]] = Field(default_factory=list)
+    documented_services: list[dict[str, Any]] = Field(default_factory=list)
+    procedural_memories_count: int = 0
     available_apks: list[str] = Field(default_factory=list)
     service_modules: list[ServiceModuleKnowledgeDto] = Field(default_factory=list)
     golden_recipes: list[GoldenRecipeSpec] = Field(default_factory=list)
@@ -284,8 +293,8 @@ _SAFETY_INVARIANTS: list[str] = [
         "module HITL gates or `operator_pause` so a human completes security verification once."
     ),
     (
-        "NEVER embed plaintext passwords into block params. Always emit `\"password\": \"\"` and "
-        "`\"email\": \"auto\"` (unless user explicitly dictated an email) so runtime binds "
+        'NEVER embed plaintext passwords into block params. Always emit `"password": ""` and '
+        '`"email": "auto"` (unless user explicitly dictated an email) so runtime binds '
         "credentials securely from PostgreSQL `EntityVaultDB`."
     ),
     (
@@ -351,6 +360,8 @@ class PhoneFarmKnowledgeBase:
         experience_store: LlmExperienceStore | None = None,
         preset_vault: ActionPresetVault | None = None,
         service_map_store: ServiceMapStore | None = None,
+        service_doc_vault: ServiceDocVault | None = None,
+        procedural_memory: ServiceProceduralMemory | None = None,
         skills_registry: LlmSkillsRegistry | None = None,
         apps_dir: Path | None = None,
     ) -> None:
@@ -359,6 +370,8 @@ class PhoneFarmKnowledgeBase:
         self._experience_store = experience_store
         self._preset_vault = preset_vault
         self._service_map_store = service_map_store
+        self._service_doc_vault = service_doc_vault
+        self._procedural_memory = procedural_memory
         self._skills = skills_registry or LlmSkillsRegistry.load_default()
         self._apps_dir = apps_dir
 
@@ -446,11 +459,25 @@ class PhoneFarmKnowledgeBase:
                 )
             )
 
+        foundation = load_universal_cached_foundation()
+        doc_summaries = (
+            [d.model_dump(mode="json") for d in self._service_doc_vault.list_service_docs()[:25]]
+            if self._service_doc_vault is not None
+            else []
+        )
+        proc_cnt = (
+            len(self._procedural_memory.list_procedures(status="active"))
+            if self._procedural_memory is not None
+            else 0
+        )
         return SystemKnowledgeSnapshot(
-            knowledge_version="3.0",
+            knowledge_version="4.0",
+            cached_foundation_sha256=foundation.sha256,
+            cached_foundation_cache_key=foundation.prompt_cache_key,
             platform_mission_ru=(
-                "Универсальная платформа и Hands-Free AI-помощник доступности v3.0 с пошаговой "
-                "перепроверкой слепков экрана, JSON-пресетами и Деревом Действий в PostgreSQL 17."
+                "Универсальная платформа и Hands-Free AI-помощник доступности v4.0 с 100% "
+                "кешируемым базовым артефактом промпта, живой документацией сервисов, "
+                "постоянной процедурной памятью и готовыми линейными сценариями из обычных блоков."
             ),
             safety_invariants=list(_SAFETY_INVARIANTS),
             composition_rules=list(_COMPOSITION_RULES),
@@ -472,6 +499,8 @@ class PhoneFarmKnowledgeBase:
             learned_experience_domains=self._list_learned_domains(),
             saved_action_presets=self._list_saved_action_presets(),
             mapped_service_trees=self._list_mapped_service_trees(),
+            documented_services=doc_summaries,
+            procedural_memories_count=proc_cnt,
             available_apks=self._list_apks(),
             service_modules=modules,
             golden_recipes=_build_golden_recipes(),
@@ -487,64 +516,60 @@ class PhoneFarmKnowledgeBase:
         device_id: str = "*",
         base_preset_payload: dict[str, Any] | None = None,
     ) -> tuple[str, str]:
-        """Build `(system_prompt, user_prompt_json)` grounded in Knowledge Base v3.0 & Skills."""
-        snap = self.snapshot(device_id=device_id)
+        """Build `(100%_cached_system_prompt, scoped_user_prompt_json)` for Scenario Architect."""
+        url_match = _URL_OR_DOMAIN_RE.search(user_prompt)
+        target_domain = ""
+        if url_match is not None:
+            target_domain = normalize_service_domain(url_match.group(0).rstrip(".,;)"))
+            if target_domain == "generic":
+                target_domain = ""
 
-        all_rules = [*snap.safety_invariants, *snap.composition_rules]
-        rules_block = "\n".join(f"- {r}" for r in all_rules)
-        skills_block = self._skills.render_prompt_section("scenario_architect")
-        learned_pg_memory = {
-            "saved_action_presets": snap.saved_action_presets[:12],
-            "mapped_service_trees": snap.mapped_service_trees[:10],
-        }
-        recipes_compact = [
-            {
-                "title_ru": rec.title_ru,
-                "prompt_example": rec.user_prompt_example_ru,
-                "blocks": [
-                    {
-                        "kind": b.kind,
-                        "service_id": b.service_id,
-                        "action_id": b.action_id,
-                        "session_policy": b.session_policy,
-                        "ai_enabled": b.ai_enabled,
-                        "params": b.params,
-                    }
-                    for b in rec.blocks
-                ],
-            }
-            for rec in snap.golden_recipes
-        ]
+        scoped_service_ctx: dict[str, Any] = {}
+        if target_domain:
+            scoped_service_ctx["target_service_key"] = target_domain
+            if self._service_doc_vault is not None:
+                scoped_service_ctx["service_doc"] = (
+                    self._service_doc_vault.build_scoped_prompt_context(target_domain)
+                )
+            if self._procedural_memory is not None:
+                scoped_service_ctx["procedural_memory"] = (
+                    self._procedural_memory.build_scoped_prompt_context(target_domain)
+                )
+            if self._entity_vault is not None:
+                has_cred = self._entity_vault.get_credentials(device_id, target_domain) is not None
+                scoped_service_ctx["has_saved_account"] = has_cred
 
-        system_prompt = (
-            "You are PhoneFarm Conversational Scenario Architect v3.0 (Hands-Free Accessibility "
-            "AI Assistant). Your job is to create, refine, or recreate executable mobile "
-            "automation pipelines (`PipelineBlock[]`) on the fly from Russian user prompts.\n\n"
-            f"{skills_block}\n\n"
-            "=== MANDATORY SYSTEM KNOWLEDGE (`LoopGateStep` & `current` tab) ===\n"
-            f"{rules_block}\n\n"
-            "=== POSTGRESQL LEARNED ACTION PRESETS & CAUSAL SERVICE TREES ===\n"
-            f"{json.dumps(learned_pg_memory, ensure_ascii=False)}\n\n"
-            "=== GOLDEN FEW-SHOT RECIPES ===\n"
-            f"{json.dumps(recipes_compact, ensure_ascii=False)}\n\n"
-            "Respond STRICTLY with a single valid JSON object matching this exact schema:\n"
-            "{\n"
-            '  "name": "<concise Russian scenario title>",\n'
-            '  "description": "<1-sentence Russian scenario description>",\n'
-            '  "summary_ru": "<friendly Russian chat reply explaining what was built/updated>",\n'
-            '  "changes_ru": ["<bullet 1 in Russian>", "<bullet 2 in Russian>"],\n'
-            '  "blocks": [\n'
-            "    {\n"
-            '      "kind": "service_action",\n'
-            '      "service_id": "<exact service_id from available_services>",\n'
-            '      "action_id": "<exact action_id>",\n'
-            '      "session_policy": "skip_if_active",\n'
-            '      "ai_enabled": true,\n'
-            '      "params": {"<key>": "<string value>"}\n'
-            "    }\n"
-            "  ]\n"
-            "}"
-        )
+        modules: list[ServiceModuleKnowledgeDto] = []
+        for svc in self._registry.list_services():
+            modules.append(
+                ServiceModuleKnowledgeDto(
+                    service_id=svc.id,
+                    name=svc.name,
+                    icon=svc.icon,
+                    category=svc.category,
+                    description=svc.description,
+                    actions=[
+                        KnowledgeActionDto(
+                            action_id=act.id,
+                            intent=act.intent,
+                            name=act.name,
+                            description=act.description,
+                            supports_ai_branch=act.supports_ai_branch,
+                            supports_session_policy=act.supports_session_policy,
+                            parameters=[
+                                KnowledgeParameterDto(
+                                    key=p.key,
+                                    label_ru=p.label_ru,
+                                    default_value="" if p.secret else p.default_value,
+                                    secret=p.secret,
+                                )
+                                for p in act.parameters
+                            ],
+                        )
+                        for act in svc.actions
+                    ],
+                )
+            )
 
         sanitized_current: list[dict[str, Any]] = []
         for blk in current_blocks or []:
@@ -563,33 +588,20 @@ class PhoneFarmKnowledgeBase:
                 }
             )
 
-        saved_preset_domains = sorted(
-            {
-                str(p["service_domain"])
-                for p in snap.saved_action_presets
-                if p.get("service_domain") and p.get("service_domain") != "*"
-            }
+        all_acc_doms = self._list_saved_account_domains(device_id=device_id)
+        scoped_acc_doms = (
+            [d for d in all_acc_doms if d == target_domain] if target_domain else all_acc_doms[:20]
         )
-        mapped_service_domains = sorted(
-            {
-                str(m["service_domain"])
-                for m in snap.mapped_service_trees
-                if m.get("service_domain")
-            }
-        )
-
         user_payload: dict[str, Any] = {
             "mode": mode,
             "user_prompt": user_prompt.strip(),
             "postgres_context": {
                 "device_id": device_id,
-                "saved_account_domains": snap.saved_account_domains,
-                "learned_experience_domains": snap.learned_experience_domains,
-                "saved_preset_domains": saved_preset_domains,
-                "mapped_service_domains": mapped_service_domains,
-                "available_apks": snap.available_apks,
+                "target_domain": target_domain,
+                "saved_account_domains": scoped_acc_doms,
+                "available_apks": self._list_apks(),
             },
-            "available_services": [m.model_dump() for m in snap.service_modules],
+            "available_services": [m.model_dump() for m in modules],
         }
         if sanitized_current and mode == "refine":
             user_payload["current_blocks"] = sanitized_current
@@ -598,7 +610,19 @@ class PhoneFarmKnowledgeBase:
         if base_preset_payload is not None:
             user_payload["base_preset"] = base_preset_payload
 
-        return system_prompt, json.dumps(user_payload, ensure_ascii=False)
+        schema_hint = (
+            '{"name": "<Russian scenario title>", "description": "<1-sentence description>", '
+            '"summary_ru": "<Russian chat reply>", "changes_ru": ["..."], '
+            '"blocks": [{"kind": "atomic_step"|"service_action"|"operator_pause", '
+            '"service_id": "...", "action_id": "...", "atomic_action": "...", '
+            '"session_policy": "skip_if_active", "ai_enabled": true, "params": {...}}]}'
+        )
+        return build_cached_task_envelope(
+            task_role="scenario_architect",
+            response_schema_hint=schema_hint,
+            service_context=scoped_service_ctx,
+            task_payload=user_payload,
+        )
 
     def synthesize_blocks_from_knowledge(
         self,
@@ -702,9 +726,7 @@ class PhoneFarmKnowledgeBase:
 
         is_tiktok = any(w in low for w in ("tiktok", "тикток", "тик-ток"))
         is_shorts = any(w in low for w in ("shorts", "шортс"))
-        is_reels_stream = is_tiktok or is_shorts or any(
-            w in low for w in ("рилс", "reels", "клип")
-        )
+        is_reels_stream = is_tiktok or is_shorts or any(w in low for w in ("рилс", "reels", "клип"))
 
         # Case A: Stream / Reels Loop (e.g., TikTok 100 reels + Like each)
         if is_reels_stream:

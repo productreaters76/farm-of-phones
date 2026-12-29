@@ -21,6 +21,8 @@
 - [26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md](../artifacts/26_POSTGRESQL_UNIVERSAL_AUTH_CONFIGURABLE_ACTIONS_KB_AND_CHAT_ARCHITECT_REPORT.md)
 - [27_UBUNTU_STAND_V2_DEPLOY_AND_STEP_BY_STEP_GUIDE.md](../artifacts/27_UBUNTU_STAND_V2_DEPLOY_AND_STEP_BY_STEP_GUIDE.md)
 - [28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md](../artifacts/28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md)
+- [29_SERVICE_DOCS_PROCEDURAL_MEMORY_AND_CACHED_LINEAR_BLOCKS_V4_REPORT.md](../artifacts/29_SERVICE_DOCS_PROCEDURAL_MEMORY_AND_CACHED_LINEAR_BLOCKS_V4_REPORT.md)
+- [30_UNIVERSAL_CACHED_LLM_FOUNDATION_PROMPT.md](../artifacts/30_UNIVERSAL_CACHED_LLM_FOUNDATION_PROMPT.md)
 
 
 ---
@@ -196,3 +198,23 @@
 ### [x] Трек 21 (`Задача 4/4`): `track_21_llm_skills_self_learning_kb_and_studio_presets_20261228` — База Знаний самообучения LLM v3.0, библиотека модульных `LLM Skills` (включая обход Дерева Действий), боевые системные промпты и UI библиотеки JSON-пресетов / Дерева Действий в студии
 - **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (LlmSkillsRegistry 6 Skills + PhoneFarmKnowledgeBase v3.0 + 10-iter calibration + Studio UI пресетов/карт PG + отчёт 28, 2026-12-28)`
 - **Спецификация, план и сводный отчёт:** [spec.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/spec.md) | [plan.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/plan.md) | [28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md](../artifacts/28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md)
+
+---
+
+## Очередь последовательных задач v4.0: Единый 100% Кешируемый Артефакт Промпта, Живая Документация Софта/Сайтов, Постоянная Процедурная Память, Готовые Линейные Сценарии из Обычных Блоков и Обучение `AI + Оператор` (`2026-12-29`, утверждено владельцем)
+
+### [x] Трек 22 (`Задача 1/4`): `track_22_service_doc_vault_and_interface_explorer_20261229` — Единый 100% неизменяемый кешируемый артефакт промпта (`CachedPromptFoundation`, `./artifacts/30_UNIVERSAL_CACHED_LLM_FOUNDATION_PROMPT.md`, `prompt_cache_key`, `cache_hit_rate_pct`), документация нового софта/сайтов (`ServiceDocVault` в PostgreSQL + `./artifacts/service_docs/*.md`) и обход «Изучи интерфейс» (`InterfaceExplorer`)
+- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (0a7dbe6, CachedPromptFoundation + ServiceDocVault PG/MD + InterfaceExplorer, 2026-12-29)`
+- **Спецификация и план:** [spec.md](./tracks/track_22_service_doc_vault_and_interface_explorer_20261229/spec.md) | [plan.md](./tracks/track_22_service_doc_vault_and_interface_explorer_20261229/plan.md)
+
+### [x] Трек 23 (`Задача 2/4`): `track_23_permanent_procedural_action_memory_20261229` — Постоянная процедурная память «Как выполнять действия» (`ServiceProceduralMemory` в PostgreSQL) и компиляция изученных сервисов в готовые ЛИНЕЙНЫЕ сценарии из обычных блоков Make Studio (`LinearBlockScenarioCompiler`)
+- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (daf14a5, ServiceProceduralMemory PG + LinearBlockScenarioCompiler + /compile-linear-scenario, 2026-12-29)`
+- **Спецификация и план:** [spec.md](./tracks/track_23_permanent_procedural_action_memory_20261229/spec.md) | [plan.md](./tracks/track_23_permanent_procedural_action_memory_20261229/plan.md)
+
+### [x] Трек 24 (`Задача 3/4`): `track_24_screenshot_ai_first_and_verified_operator_teaching_20261229` — Контур «Скриншот -> Самостоятельное решение AI (по кешированному префиксу) -> Контекстный вопрос Оператору -> Повтор и Перепроверка совета Оператора -> Запись в Память Сервиса, только если Оператор прав» (`OperatorGuidanceCompiler`)
+- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (2bb4c9c, Screenshot-First Cached AI + Replay/Double-Check Operator Teaching, 2026-12-29)`
+- **Спецификация и план:** [spec.md](./tracks/track_24_screenshot_ai_first_and_verified_operator_teaching_20261229/spec.md) | [plan.md](./tracks/track_24_screenshot_ai_first_and_verified_operator_teaching_20261229/plan.md)
+
+### [x] Трек 25 (`Задача 4/4`): `track_25_memory_drift_full_rerun_and_studio_memory_ui_20261229` — Автоматический полный перепрогон с Шага 0 через AI + Оператора при повторной ошибке на выученном месте (`DriftFullRerunOrchestrator`), `PhoneFarmKnowledgeBase v4.0` (`9 LLM Skills`, 100% единый кешируемый префикс во всех AI-модулях) и UI в Make Studio
+- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (DriftFullRerunOrchestrator + KnowledgeBase v4.0 9 Skills + Make Studio UI + Отчёт 29, 2026-12-29)`
+- **Спецификация, план и отчёт:** [spec.md](./tracks/track_25_memory_drift_full_rerun_and_studio_memory_ui_20261229/spec.md) | [plan.md](./tracks/track_25_memory_drift_full_rerun_and_studio_memory_ui_20261229/plan.md) | [29_SERVICE_DOCS_PROCEDURAL_MEMORY_AND_CACHED_LINEAR_BLOCKS_V4_REPORT.md](../artifacts/29_SERVICE_DOCS_PROCEDURAL_MEMORY_AND_CACHED_LINEAR_BLOCKS_V4_REPORT.md)

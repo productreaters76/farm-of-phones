@@ -5,7 +5,11 @@ export const PFVF_CODEC_SVG = 0x04;
 
 export type DriverKind = "pfdp_ws" | "adb" | "virtual" | "physical";
 export type ControlTierKind = "tier1_algorithm" | "tier2_ai" | "tier3_operator";
-export type ExecutionStrategyName = "standard" | "recon_first_run" | "fast_mapped_run";
+export type ExecutionStrategyName =
+  | "standard"
+  | "recon_first_run"
+  | "fast_mapped_run"
+  | "full_rerun_ai_and_operator";
 export type PauseReasonKind =
   | "manual_pause"
   | "operator_step"
@@ -114,6 +118,31 @@ export interface ServiceMapSummaryDto {
   edges_count: number;
   screen_roles: string[];
   updated_at_ms: number;
+}
+
+export interface ServiceDocSummaryDto {
+  service_key: string;
+  service_kind: "website" | "android_app";
+  display_name: string;
+  entry_point: string;
+  overview_ru: string;
+  navigation_pattern: string;
+  screens_count: number;
+  capabilities_count: number;
+  operator_notes_count: number;
+  trust_status: "new" | "explored" | "verified" | "needs_revalidation";
+  doc_version: number;
+  drift_count: number;
+  updated_at_ms: number;
+}
+
+export interface CompiledLinearScenarioResponseDto {
+  service_key: string;
+  service_kind: "website" | "android_app";
+  intent: string;
+  source: string;
+  summary_ru: string;
+  detail: ScenarioDetail | null;
 }
 
 export interface ActionParameterSpec {
@@ -370,6 +399,7 @@ export interface LlmBucketStats {
   total_tokens: number;
   cached_tokens: number;
   reasoning_tokens: number;
+  cache_hit_rate_pct?: number | null;
   last_latency_ms: number | null;
 }
 
@@ -602,6 +632,7 @@ export interface RunState {
   execution_strategy?: ExecutionStrategyName;
   recorded_snapshots_count?: number;
   map_drift_recoveries?: number;
+  drift_full_rerun_count?: number;
   active_tier?: ControlTierKind;
   pause_reason?: PauseReasonKind | null;
   security_hint_ru?: string | null;
@@ -614,6 +645,10 @@ export interface RunState {
   error_message: string | null;
   pause_on_error?: boolean;
   operator_message?: string | null;
+  operator_question_ru?: string | null;
+  ai_visual_diagnosis_ru?: string | null;
+  ai_attempted_actions?: string[];
+  last_operator_guidance_verified?: boolean | null;
   active_incident_id?: string | null;
   variables: Record<string, string>;
   logs: RunLogEntry[];
