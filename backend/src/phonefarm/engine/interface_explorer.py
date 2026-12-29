@@ -20,7 +20,9 @@ from phonefarm.ai.client import AiGatewayError, AiStructuredClient
 from phonefarm.ai.modules import RuntimeModuleController
 from phonefarm.dal.base import DeviceDriver
 from phonefarm.domain.action_presets import AtomicActionPreset, PresetPostCheckSpec
+from phonefarm.domain.linear_scenario_compiler import LinearBlockScenarioCompiler
 from phonefarm.domain.pfdp import ScreenHierarchyPayload, UiNode
+from phonefarm.domain.procedural_memory import ServiceProceduralMemory
 from phonefarm.domain.service_docs import (
     NavigationPatternKind,
     ServiceCapabilityDocSpec,
@@ -257,12 +259,14 @@ class InterfaceExplorer:
         *,
         doc_vault: ServiceDocVault,
         service_map_store: ServiceMapStore | None = None,
+        procedural_memory: ServiceProceduralMemory | None = None,
         ai_client: AiStructuredClient | None = None,
         module_controller: RuntimeModuleController | None = None,
         ocr_engine: OcrEngine | None = None,
     ) -> None:
         self._doc_vault = doc_vault
         self._map_store = service_map_store
+        self._procedural_memory = procedural_memory
         self._recorder = (
             ContinuousSnapshotRecorder(map_store=service_map_store)
             if service_map_store is not None
@@ -516,6 +520,11 @@ class InterfaceExplorer:
             capabilities=final_caps,
             trust_status="explored",
         )
+        if self._procedural_memory is not None and saved_doc.capabilities:
+            LinearBlockScenarioCompiler(
+                doc_vault=self._doc_vault,
+                procedural_memory=self._procedural_memory,
+            ).seed_procedures_from_doc(saved_doc)
         screens_cnt = max(1, len(saved_doc.screens))
         summary_ru = (
             f"Интерфейс «{saved_doc.display_name}» (`{saved_doc.service_key}`) изучен и сохранён "

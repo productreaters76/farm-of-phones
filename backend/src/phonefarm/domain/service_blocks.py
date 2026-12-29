@@ -2386,6 +2386,7 @@ def _build_control_or_atomic_block_steps(
     *,
     block: PipelineBlock,
     variables: dict[str, str],
+    entity_vault: EntityVaultDB | None = None,
 ) -> list[dict[str, Any]]:
     p = block.block_id
 
@@ -2590,89 +2591,104 @@ def _build_control_or_atomic_block_steps(
     # atomic_step
     act_kind = block.atomic_action or "human_tap"
     b_title = block.title.strip() or f"👆 Базовый шаг ({act_kind})"
+    raw_dom = block.params.get("service_domain", "").strip()
+    norm_dom = normalize_service_domain(raw_dom) if raw_dom else ""
+    if norm_dom == "generic":
+        norm_dom = ""
+    is_optional = block.params.get("optional", "").strip().lower() == "true"
+    base_meta: dict[str, Any] = {
+        "title": b_title,
+        "block_id": p,
+        "block_title": b_title,
+        "fault_policy": block.fault_policy,
+        "id": f"{p}__atomic",
+        "next_step_id": _BLOCK_EXIT,
+    }
+    if norm_dom:
+        base_meta["service_domain"] = norm_dom
+
     if act_kind == "launch_app":
         pkg = block.params.get("package", "com.android.chrome").strip() or "com.android.chrome"
         url = block.params.get("screen_hint", "https://www.google.com").strip()
         return [
             {
-                "title": b_title,
-                "block_id": p,
-                "block_title": b_title,
-                "fault_policy": block.fault_policy,
-                "id": f"{p}__atomic",
+                **base_meta,
                 "action": "launch_app",
                 "package": pkg,
                 "screen_hint": url,
-                "next_step_id": _BLOCK_EXIT,
             }
         ]
     if act_kind == "press_key":
         key_val = block.params.get("key", "enter").strip() or "enter"
         return [
             {
-                "title": b_title,
-                "block_id": p,
-                "block_title": b_title,
-                "fault_policy": block.fault_policy,
-                "id": f"{p}__atomic",
+                **base_meta,
                 "action": "press_key",
                 "key": key_val,
-                "next_step_id": _BLOCK_EXIT,
             }
         ]
     if act_kind == "human_type":
         typed = block.params.get("text", "PhoneFarm").strip() or "PhoneFarm"
-        return [
-            {
-                "title": b_title,
-                "block_id": p,
-                "block_title": b_title,
-                "fault_policy": block.fault_policy,
-                "id": f"{p}__atomic",
-                "action": "human_type",
-                "selector": _build_atomic_selector(block.params, "Search"),
-                "text": typed,
-                "next_step_id": _BLOCK_EXIT,
-            }
-        ]
+        cred_role = block.params.get("credential_role", "").strip().lower()
+        step_dict: dict[str, Any] = {
+            **base_meta,
+            "action": "human_type",
+            "selector": _build_atomic_selector(block.params, "Search"),
+            "text": typed,
+            "optional": is_optional,
+        }
+        if norm_dom and (cred_role in ("login", "password") or "{{account_" in typed):
+            stored_cred = (
+                entity_vault.get_credentials("*", norm_dom) if entity_vault is not None else None
+            )
+            if cred_role == "login" or "{{account_login}}" in typed:
+                variables.setdefault(
+                    "account_login",
+                    stored_cred.login if stored_cred is not None else "",
+                )
+                step_dict["text"] = "{{account_login}}"
+                step_dict["credential_binding"] = {
+                    "service_domain": norm_dom,
+                    "login_var": "account_login",
+                    "require_login": True,
+                    "require_password": False,
+                }
+            elif cred_role == "password" or "{{account_password}}" in typed:
+                variables.setdefault("account_password", "")
+                step_dict["text"] = "{{account_password}}"
+                step_dict["credential_binding"] = {
+                    "service_domain": norm_dom,
+                    "password_var": "account_password",
+                    "require_login": False,
+                    "require_password": True,
+                }
+        return [step_dict]
     if act_kind == "scroll_to_element":
         return [
             {
-                "title": b_title,
-                "block_id": p,
-                "block_title": b_title,
-                "fault_policy": block.fault_policy,
-                "id": f"{p}__atomic",
+                **base_meta,
                 "action": "scroll_to_element",
                 "direction": "up",
                 "tap_when_found": True,
+                "optional": is_optional,
                 "selector": _build_atomic_selector(block.params, "Submit"),
-                "next_step_id": _BLOCK_EXIT,
             }
         ]
     if act_kind == "assert_element":
         return [
             {
-                "title": b_title,
-                "block_id": p,
-                "block_title": b_title,
-                "fault_policy": block.fault_policy,
-                "id": f"{p}__atomic",
+                **base_meta,
                 "action": "assert_element",
+                "optional": is_optional,
                 "selector": _build_atomic_selector(block.params, "Success"),
-                "next_step_id": _BLOCK_EXIT,
             }
         ]
     return [
         {
-            "title": b_title,
-            "block_id": p,
-            "block_title": b_title,
-            "fault_policy": block.fault_policy,
-            "id": f"{p}__atomic",
+            **base_meta,
             "action": "human_tap",
+            "optional": is_optional,
             "selector": _build_atomic_selector(block.params, "OK"),
-            "next_step_id": _BLOCK_EXIT,
         }
     ]
 
@@ -2733,6 +2749,7 @@ def compile_block_pipeline(
             built = _build_control_or_atomic_block_steps(
                 block=blk,
                 variables=variables,
+                entity_vault=entity_vault,
             )
 
         per_block_steps.append(built)
@@ -3023,9 +3040,7 @@ def extract_scenario_graph(scenario: ScenarioDefinition) -> ScenarioGraphDto:
                 )
             )
             ex_target = (
-                step.exit_goto
-                if step.exit_goto is not None
-                else _next_linear_target(steps, idx)
+                step.exit_goto if step.exit_goto is not None else _next_linear_target(steps, idx)
             )
             edges.append(
                 GraphEdgeDto(

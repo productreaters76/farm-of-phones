@@ -34,6 +34,8 @@ from phonefarm.domain.service_blocks import (
 
 if TYPE_CHECKING:
     from phonefarm.dal.registry import DeviceRegistry
+    from phonefarm.domain.linear_scenario_compiler import LinearBlockScenarioCompiler
+    from phonefarm.domain.procedural_memory import ServiceProceduralMemory
     from phonefarm.domain.service_docs import ServiceDocVault
     from phonefarm.engine.interface_explorer import InterfaceExplorer
 
@@ -434,6 +436,8 @@ class ChatScenarioArchitect:
         interface_explorer: InterfaceExplorer | None = None,
         device_registry: DeviceRegistry | None = None,
         service_doc_vault: ServiceDocVault | None = None,
+        procedural_memory: ServiceProceduralMemory | None = None,
+        linear_compiler: LinearBlockScenarioCompiler | None = None,
     ) -> None:
         self._registry = registry
         self._kb = knowledge_base
@@ -445,6 +449,8 @@ class ChatScenarioArchitect:
         self._interface_explorer = interface_explorer
         self._device_registry = device_registry
         self._service_doc_vault = service_doc_vault
+        self._procedural_memory = procedural_memory
+        self._linear_compiler = linear_compiler
 
     @classmethod
     def from_settings(
@@ -461,6 +467,8 @@ class ChatScenarioArchitect:
         interface_explorer: InterfaceExplorer | None = None,
         device_registry: DeviceRegistry | None = None,
         service_doc_vault: ServiceDocVault | None = None,
+        procedural_memory: ServiceProceduralMemory | None = None,
+        linear_compiler: LinearBlockScenarioCompiler | None = None,
     ) -> ChatScenarioArchitect:
         active_client: AiStructuredClient | None = client
         if active_client is None and module_controller.ai_configured:
@@ -476,6 +484,8 @@ class ChatScenarioArchitect:
             interface_explorer=interface_explorer,
             device_registry=device_registry,
             service_doc_vault=service_doc_vault,
+            procedural_memory=procedural_memory,
+            linear_compiler=linear_compiler,
         )
 
     def _resolve_effective_mode(
@@ -649,6 +659,79 @@ class ChatScenarioArchitect:
                 compiled=compiled_exp,
                 messages=updated_exp_sess.messages if updated_exp_sess is not None else [],
             )
+
+        # Recall studied service into ready-made LINEAR ordinary-block scenario when applicable
+        if (
+            eff_mode in ("create", "recreate")
+            and clean_prompt
+            and self._linear_compiler is not None
+        ):
+            low_p = clean_prompt.lower()
+            wants_linear_or_studied = any(
+                phrase in low_p
+                for phrase in (
+                    "линейный сценарий",
+                    "обычными блоками",
+                    "по изученному",
+                    "из постоянной памяти",
+                    "запомни в постоянную память",
+                    "нужно помнить как это делать",
+                )
+            )
+            target_cand = ""
+            pkg_m = _CHAT_APP_PKG_RE.search(clean_prompt)
+            url_m = _CHAT_URL_RE.search(clean_prompt)
+            if pkg_m is not None:
+                target_cand = f"app:{pkg_m.group(1).lower()}"
+            elif url_m is not None:
+                target_cand = url_m.group(0).rstrip(".,;)")
+
+            has_studied_memory = False
+            if target_cand:
+                if self._procedural_memory is not None and (
+                    self._procedural_memory.recall_procedure(target_cand, clean_prompt) is not None
+                ):
+                    has_studied_memory = True
+                elif wants_linear_or_studied and self._service_doc_vault is not None:
+                    doc_cand = self._service_doc_vault.get_service_doc(target_cand)
+                    if doc_cand is not None and doc_cand.trust_status in ("explored", "verified"):
+                        has_studied_memory = True
+
+            if target_cand and has_studied_memory:
+                built_lin = self._linear_compiler.compile_for_service(
+                    target=target_cand,
+                    goal_ru=clean_prompt,
+                )
+                changes_lin = [
+                    (
+                        f"Собран линейный сценарий из {len(built_lin.blocks)} "
+                        f"обычных блоков для `{built_lin.service_key}`"
+                    ),
+                    f"Источник памяти: `{built_lin.source}`, задача: `{built_lin.intent}`",
+                ]
+                self._store.append_message(
+                    session_id=session_id,
+                    role="assistant",
+                    mode=eff_mode,
+                    content_ru=built_lin.summary_ru,
+                    changes_ru=changes_lin,
+                    blocks=built_lin.blocks,
+                    scenario_name=built_lin.compiled.scenario.name,
+                    active_scenario_id=built_lin.compiled.scenario.id,
+                    used_ai=False,
+                    ai_model=self._modules.snapshot().ai_model,
+                )
+                upd_lin = self._store.get_session(session_id)
+                return ScenarioChatTurnResult(
+                    session_id=session_id,
+                    mode_used=eff_mode,
+                    used_ai=False,
+                    ai_model=self._modules.snapshot().ai_model,
+                    reply_ru=built_lin.summary_ru,
+                    changes_ru=changes_lin,
+                    compiled=built_lin.compiled,
+                    messages=upd_lin.messages if upd_lin is not None else [],
+                )
 
         dialogue_pairs = [{"role": m.role, "text": m.content_ru[:260]} for m in prior_messages[-6:]]
         model_label = self._modules.snapshot().ai_model

@@ -78,6 +78,7 @@ from phonefarm.domain.entity_vault import (
     EntityCredentialPublicDto,
     EntityVaultDB,
 )
+from phonefarm.domain.linear_scenario_compiler import LinearBlockScenarioCompiler
 from phonefarm.domain.pfdp import (
     DeviceHelloPayload,
     PfdpEnvelope,
@@ -86,6 +87,7 @@ from phonefarm.domain.pfdp import (
     SystemKeyName,
     parse_pfdp_payload,
 )
+from phonefarm.domain.procedural_memory import ServiceProceduralMemory
 from phonefarm.domain.scenario import (
     ScenarioDefinition,
     ScenarioValidationError,
@@ -414,6 +416,7 @@ def create_app(
     preset_vault: ActionPresetVault | None = None,
     service_map_store: ServiceMapStore | None = None,
     service_doc_vault: ServiceDocVault | None = None,
+    procedural_memory: ServiceProceduralMemory | None = None,
     interface_explorer: InterfaceExplorer | None = None,
     precheck_guard: LiveStepPreCheckGuard | None = None,
     scenario_chat_store: ScenarioChatStore | None = None,
@@ -486,6 +489,9 @@ def create_app(
         dsn=effective_pg_dsn or None,
         docs_export_dir=default_docs_export_dir,
     )
+    active_procedural_memory = procedural_memory or ServiceProceduralMemory(
+        dsn=effective_pg_dsn or None,
+    )
     active_skills_registry = LlmSkillsRegistry.load_default()
 
     coach_supervisor = AiSupervisorAdvisor.from_settings(
@@ -549,9 +555,16 @@ def create_app(
     )
     active_registry = registry if registry is not None else DeviceRegistry()
     resolved_explorer_ai = ai_generator_client or getattr(coach_supervisor, "_client", None)
+    active_linear_compiler = LinearBlockScenarioCompiler(
+        doc_vault=active_service_doc_vault,
+        procedural_memory=active_procedural_memory,
+        registry=service_registry,
+        entity_vault=active_entity_vault,
+    )
     active_interface_explorer = interface_explorer or InterfaceExplorer(
         doc_vault=active_service_doc_vault,
         service_map_store=active_service_map_store,
+        procedural_memory=active_procedural_memory,
         ai_client=resolved_explorer_ai,
         module_controller=active_module_controller,
         ocr_engine=active_ocr,
@@ -571,6 +584,8 @@ def create_app(
         interface_explorer=active_interface_explorer,
         device_registry=active_registry,
         service_doc_vault=active_service_doc_vault,
+        procedural_memory=active_procedural_memory,
+        linear_compiler=active_linear_compiler,
     )
 
     app = FastAPI(
@@ -622,6 +637,7 @@ def create_app(
             precheck_guard=active_precheck_guard,
             service_map_store=active_service_map_store,
             service_doc_vault=active_service_doc_vault,
+            procedural_memory=active_procedural_memory,
             apps_dir=active_apps_dir,
         )
     )
@@ -637,6 +653,8 @@ def create_app(
     app.state.preset_vault = active_preset_vault
     app.state.service_map_store = active_service_map_store
     app.state.service_doc_vault = active_service_doc_vault
+    app.state.procedural_memory = active_procedural_memory
+    app.state.linear_compiler = active_linear_compiler
     app.state.interface_explorer = active_interface_explorer
     app.state.skills_registry = active_skills_registry
     app.state.precheck_guard = active_precheck_guard
@@ -655,11 +673,22 @@ def create_app(
     app.state.apps_dir = active_apps_dir
 
     app.include_router(build_v3_presets_router(active_preset_vault, active_service_map_store))
+
+    def _compile_to_detail(
+        scen: ScenarioDefinition, raw_txt: str, save_cat: bool
+    ) -> ScenarioDetail:
+        if save_cat:
+            return catalog.upsert(raw_txt)
+        return ScenarioCatalog._to_detail(scen, raw_txt)
+
     app.include_router(
         build_v4_service_docs_router(
             doc_vault=active_service_doc_vault,
             explorer=active_interface_explorer,
             device_registry=active_registry,
+            procedural_memory=active_procedural_memory,
+            linear_compiler=active_linear_compiler,
+            to_scenario_detail_fn=_compile_to_detail,
         )
     )
 

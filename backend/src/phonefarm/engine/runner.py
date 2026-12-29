@@ -26,6 +26,10 @@ from phonefarm.domain.action_presets import (
 )
 from phonefarm.domain.entity_vault import EntityVaultDB, normalize_service_domain
 from phonefarm.domain.pfdp import ScreenHierarchyPayload, UiNode
+from phonefarm.domain.procedural_memory import (
+    ServiceProceduralMemory,
+    normalize_action_intent,
+)
 from phonefarm.domain.scenario import (
     COMPLETE_STEP_ID,
     AiBranchStep,
@@ -140,12 +144,14 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
         service_map_store: ServiceMapStore | None = None,
         snapshot_recorder: ContinuousSnapshotRecorder | None = None,
         service_doc_vault: ServiceDocVault | None = None,
+        procedural_memory: ServiceProceduralMemory | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self.service_map_store = service_map_store
         self.snapshot_recorder = snapshot_recorder
         self.service_doc_vault = service_doc_vault
+        self.procedural_memory = procedural_memory
         self._compiled_step_presets: dict[str, AtomicActionPreset] = {}
         self._seen_snapshot_ids: set[str] = set()
         self._last_causal_action_id: str = ""
@@ -319,7 +325,59 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
 
         return "proceed"
 
+    def _persist_verified_procedural_memory_after_run(self) -> None:
+        if self.procedural_memory is None or not self.auto_persist_overrides:
+            return
+        if detect_active_security_widget(self.driver.latest_hierarchy) is not None:
+            return
+        report = self.state.verification_report
+        if report is not None and report.overall_status == "failed":
+            return
+
+        target_key = _infer_scenario_primary_domain(self.scenario, self.state.variables)
+        entry_pt = ""
+        for st in self.runtime_steps:
+            if isinstance(st, LaunchAppStep):
+                pkg = render_template(st.package, self.state.variables).strip()
+                hint = (
+                    render_template(st.screen_hint, self.state.variables).strip()
+                    if st.screen_hint
+                    else ""
+                )
+                if pkg and pkg != "com.android.chrome" and not target_key:
+                    target_key = f"app:{pkg}"
+                    entry_pt = pkg
+                    break
+                if hint.startswith(("http://", "https://")) and not entry_pt:
+                    entry_pt = hint
+                    if not target_key:
+                        target_key = normalize_service_domain(hint)
+
+        if not target_key or target_key == "generic":
+            return
+
+        extracted_presets: list[AtomicActionPreset] = []
+        for st in self.runtime_steps:
+            if st.branch_only:
+                continue
+            conv = step_to_atomic_preset(st)
+            if conv is not None:
+                extracted_presets.append(conv)
+        if not extracted_presets:
+            return
+
+        intent = normalize_action_intent(f"{self.scenario.name} {self.scenario.description}")
+        self.procedural_memory.remember_procedure(
+            target=target_key,
+            action_intent=intent,
+            title_ru=self.scenario.name,
+            presets=extracted_presets,
+            entry_point=entry_pt,
+            source="ai_autonomous",
+        )
+
     def _persist_verified_presets_after_run(self) -> None:
+        self._persist_verified_procedural_memory_after_run()
         if self.preset_vault is None or not self.auto_persist_overrides:
             return
         if detect_active_security_widget(self.driver.latest_hierarchy) is not None:
@@ -1769,6 +1827,7 @@ class RunManager:
         service_map_store: ServiceMapStore | None = None,
         snapshot_recorder: ContinuousSnapshotRecorder | None = None,
         service_doc_vault: ServiceDocVault | None = None,
+        procedural_memory: ServiceProceduralMemory | None = None,
         apps_dir: Path | None = None,
         delay_scale: float = 1.0,
         auto_persist_overrides: bool | None = None,
@@ -1792,6 +1851,7 @@ class RunManager:
         self._precheck_guard = precheck_guard
         self._service_map_store = service_map_store
         self._service_doc_vault = service_doc_vault
+        self._procedural_memory = procedural_memory
         self._snapshot_recorder = snapshot_recorder or (
             ContinuousSnapshotRecorder(map_store=service_map_store)
             if service_map_store is not None
@@ -1839,6 +1899,10 @@ class RunManager:
     @property
     def service_doc_vault(self) -> ServiceDocVault | None:
         return self._service_doc_vault
+
+    @property
+    def procedural_memory(self) -> ServiceProceduralMemory | None:
+        return self._procedural_memory
 
     def get_run(self, run_id: str) -> RunState | None:
         ctx = self._runs.get(run_id)
@@ -1959,6 +2023,7 @@ class RunManager:
             service_map_store=self._service_map_store,
             snapshot_recorder=self._snapshot_recorder,
             service_doc_vault=self._service_doc_vault,
+            procedural_memory=self._procedural_memory,
             apps_dir=self._apps_dir,
             delay_scale=effective_delay_scale,
             pause_on_error=pause_on_error,
