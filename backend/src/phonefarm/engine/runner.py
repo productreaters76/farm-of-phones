@@ -47,6 +47,7 @@ from phonefarm.domain.scenario import (
     WaitForElementStep,
     render_template,
 )
+from phonefarm.domain.service_docs import ServiceDocVault
 from phonefarm.engine._runner_base import _BaseRunExecutionMixin
 from phonefarm.engine._runner_models import (
     _MAX_DOMAIN_GUARD_RETRIES,
@@ -138,11 +139,13 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
         *,
         service_map_store: ServiceMapStore | None = None,
         snapshot_recorder: ContinuousSnapshotRecorder | None = None,
+        service_doc_vault: ServiceDocVault | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self.service_map_store = service_map_store
         self.snapshot_recorder = snapshot_recorder
+        self.service_doc_vault = service_doc_vault
         self._compiled_step_presets: dict[str, AtomicActionPreset] = {}
         self._seen_snapshot_ids: set[str] = set()
         self._last_causal_action_id: str = ""
@@ -401,10 +404,32 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
                 presets=extracted,
             )
 
+    def _auto_register_service_doc_for_step(self, step: ScenarioStep) -> None:
+        if self.service_doc_vault is None:
+            return
+        if isinstance(step, (EnsureAppStep, LaunchAppStep)):
+            pkg = render_template(step.package, self.state.variables).strip()
+            if pkg and pkg != "com.android.chrome":
+                self.service_doc_vault.ensure_service_registered(
+                    f"app:{pkg}",
+                    entry_point=pkg,
+                )
+            if isinstance(step, LaunchAppStep) and step.screen_hint:
+                hint = render_template(step.screen_hint, self.state.variables).strip()
+                if hint.startswith(("http://", "https://")):
+                    self.service_doc_vault.ensure_service_registered(
+                        hint,
+                        entry_point=hint,
+                    )
+        dom = self._resolve_guard_service_domain(step) or self._infer_step_domain(step)
+        if dom and dom != "generic":
+            self.service_doc_vault.ensure_service_registered(dom)
+
     async def execute_step(self, idx: int, step: ScenarioStep) -> str | None:
         await self.checkpoint()
         t0 = time.monotonic()
         self._track_block_guard_scope(step)
+        self._auto_register_service_doc_for_step(step)
         self.state.active_tier = "tier1_algorithm"
         self.state.current_step_index = idx
         self.state.current_step_id = step.id
@@ -1743,6 +1768,7 @@ class RunManager:
         precheck_guard: LiveStepPreCheckGuard | None = None,
         service_map_store: ServiceMapStore | None = None,
         snapshot_recorder: ContinuousSnapshotRecorder | None = None,
+        service_doc_vault: ServiceDocVault | None = None,
         apps_dir: Path | None = None,
         delay_scale: float = 1.0,
         auto_persist_overrides: bool | None = None,
@@ -1765,6 +1791,7 @@ class RunManager:
         self._preset_vault = preset_vault
         self._precheck_guard = precheck_guard
         self._service_map_store = service_map_store
+        self._service_doc_vault = service_doc_vault
         self._snapshot_recorder = snapshot_recorder or (
             ContinuousSnapshotRecorder(map_store=service_map_store)
             if service_map_store is not None
@@ -1808,6 +1835,10 @@ class RunManager:
     @property
     def service_map_store(self) -> ServiceMapStore | None:
         return self._service_map_store
+
+    @property
+    def service_doc_vault(self) -> ServiceDocVault | None:
+        return self._service_doc_vault
 
     def get_run(self, run_id: str) -> RunState | None:
         ctx = self._runs.get(run_id)
@@ -1927,6 +1958,7 @@ class RunManager:
             precheck_guard=self._precheck_guard,
             service_map_store=self._service_map_store,
             snapshot_recorder=self._snapshot_recorder,
+            service_doc_vault=self._service_doc_vault,
             apps_dir=self._apps_dir,
             delay_scale=effective_delay_scale,
             pause_on_error=pause_on_error,

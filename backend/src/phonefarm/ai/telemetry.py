@@ -1,5 +1,5 @@
 """Persistent LLM Token & Call Telemetry Store on PostgreSQL 17 + Zero-Token Gateway Quota Probe
-(`Track 07.D` + `Track 12`).
+(`Track 07.D` + `Track 12` + `Track 22` Prompt Cache Hit Rate).
 """
 
 from __future__ import annotations
@@ -140,6 +140,7 @@ class LlmUsageSummary(BaseModel):
     total_tokens: int = 0
     cached_tokens: int = 0
     reasoning_tokens: int = 0
+    cache_hit_rate_pct: float | None = None
 
     today_date_utc: str = ""
     today_calls: int = 0
@@ -446,9 +447,7 @@ class LlmTelemetryStore:
                 self._rate_limits.model_dump() if self._rate_limits is not None else None
             ),
             "last_quota_probe": (
-                self._last_quota_probe.model_dump()
-                if self._last_quota_probe is not None
-                else None
+                self._last_quota_probe.model_dump() if self._last_quota_probe is not None else None
             ),
         }
 
@@ -682,6 +681,11 @@ class LlmTelemetryStore:
             if self._daily_token_budget > 0
             else None
         )
+        cache_hit_pct = (
+            round(min(100.0, (self._cached_tokens / self._input_tokens) * 100.0), 2)
+            if self._input_tokens > 0
+            else None
+        )
         return {
             "total_calls": self._total_calls,
             "success_calls": self._success_calls,
@@ -692,6 +696,7 @@ class LlmTelemetryStore:
             "total_tokens": self._total_tokens,
             "cached_tokens": self._cached_tokens,
             "reasoning_tokens": self._reasoning_tokens,
+            "cache_hit_rate_pct": cache_hit_pct,
             "today_date_utc": self._today_date_utc,
             "today_calls": self._today_calls,
             "today_input_tokens": self._today_input_tokens,

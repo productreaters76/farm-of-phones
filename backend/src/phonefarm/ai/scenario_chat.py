@@ -1,17 +1,19 @@
 """Conversational Scenario Architect (`ChatScenarioArchitect`) & PostgreSQL Chat Session Store
-(`ScenarioChatStore`, Track 16) supporting on-the-fly scenario creation, multi-turn refinement,
-and full recreation grounded in `PhoneFarmKnowledgeBase`.
+(`ScenarioChatStore`, Track 16 + Track 22 «Изучи интерфейс») supporting on-the-fly scenario
+creation, multi-turn refinement, full recreation, and active interface exploration grounded in
+`PhoneFarmKnowledgeBase` and `ServiceDocVault`.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -30,7 +32,46 @@ from phonefarm.domain.service_blocks import (
     compile_block_pipeline,
 )
 
+if TYPE_CHECKING:
+    from phonefarm.dal.registry import DeviceRegistry
+    from phonefarm.domain.service_docs import ServiceDocVault
+    from phonefarm.engine.interface_explorer import InterfaceExplorer
+
 ChatRequestedMode = Literal["auto", "create", "refine", "recreate"]
+
+_EXPLORE_TRIGGER_PHRASES: tuple[str, ...] = (
+    "изучи интерфейс",
+    "изучить интерфейс",
+    "исследуй интерфейс",
+    "исследовать интерфейс",
+    "задокументируй интерфейс",
+    "составь документацию по интерфейсу",
+    "проанализируй интерфейс",
+)
+_CHAT_URL_RE = re.compile(
+    r"(?:https?://[^\s«»\"',;]+|(?:[a-zA-Z0-9-]+\.)+(?:ru|com|org|net|io|me|dev|app|live|su|рф)(?:/[^\s«»\"',;]*)?)",
+    re.IGNORECASE,
+)
+_CHAT_APP_PKG_RE = re.compile(
+    r"\b(?:app:)?((?:com|org|net|io|ru|me|dev|app)\.[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+)\b"
+)
+
+
+def _detect_explore_interface_target(prompt: str) -> str | None:
+    """If `prompt` asks to explore/document an interface, return the target URL/package or `''`."""
+    low = prompt.strip().lower()
+    if not any(phrase in low for phrase in _EXPLORE_TRIGGER_PHRASES):
+        return None
+    pkg_match = _CHAT_APP_PKG_RE.search(prompt)
+    if pkg_match is not None:
+        return f"app:{pkg_match.group(1).lower()}"
+    url_match = _CHAT_URL_RE.search(prompt)
+    if url_match is not None:
+        raw_u = url_match.group(0).rstrip(".,;)")
+        return raw_u if raw_u.startswith(("http://", "https://")) else f"https://{raw_u}"
+    if "fossify" in low or "заметк" in low:
+        return "app:org.fossify.notes"
+    return ""
 
 
 class ScenarioChatMessageDto(BaseModel):
@@ -360,9 +401,7 @@ class ScenarioChatStore:
         )
         raw_m = str(row["mode"])
         mode_lit: ScenarioArchitectMode = (
-            "refine"
-            if raw_m == "refine"
-            else ("recreate" if raw_m == "recreate" else "create")
+            "refine" if raw_m == "refine" else ("recreate" if raw_m == "recreate" else "create")
         )
         return ScenarioChatMessageDto(
             message_id=str(row["message_id"]),
@@ -380,7 +419,7 @@ class ScenarioChatStore:
 
 
 class ChatScenarioArchitect:
-    """Multi-turn conversational scenario builder & on-the-fly recreator."""
+    """Multi-turn conversational scenario builder, interface explorer & on-the-fly recreator."""
 
     def __init__(
         self,
@@ -392,6 +431,9 @@ class ChatScenarioArchitect:
         generator: AiScenarioGenerator,
         entity_vault: EntityVaultDB | None = None,
         client: AiStructuredClient | None = None,
+        interface_explorer: InterfaceExplorer | None = None,
+        device_registry: DeviceRegistry | None = None,
+        service_doc_vault: ServiceDocVault | None = None,
     ) -> None:
         self._registry = registry
         self._kb = knowledge_base
@@ -400,6 +442,9 @@ class ChatScenarioArchitect:
         self._generator = generator
         self._entity_vault = entity_vault
         self._client = client
+        self._interface_explorer = interface_explorer
+        self._device_registry = device_registry
+        self._service_doc_vault = service_doc_vault
 
     @classmethod
     def from_settings(
@@ -413,6 +458,9 @@ class ChatScenarioArchitect:
         generator: AiScenarioGenerator,
         entity_vault: EntityVaultDB | None = None,
         client: AiStructuredClient | None = None,
+        interface_explorer: InterfaceExplorer | None = None,
+        device_registry: DeviceRegistry | None = None,
+        service_doc_vault: ServiceDocVault | None = None,
     ) -> ChatScenarioArchitect:
         active_client: AiStructuredClient | None = client
         if active_client is None and module_controller.ai_configured:
@@ -425,6 +473,9 @@ class ChatScenarioArchitect:
             generator=generator,
             entity_vault=entity_vault,
             client=active_client,
+            interface_explorer=interface_explorer,
+            device_registry=device_registry,
+            service_doc_vault=service_doc_vault,
         )
 
     def _resolve_effective_mode(
@@ -450,6 +501,47 @@ class ChatScenarioArchitect:
             return "refine"
         return "create"
 
+    def _build_exploration_preview_blocks(
+        self,
+        *,
+        service_key: str,
+        service_kind: str,
+        entry_point: str,
+        revealed_drawer: bool,
+    ) -> list[PipelineBlock]:
+        blocks: list[PipelineBlock] = []
+        if service_kind == "android_app":
+            blocks.append(
+                PipelineBlock(
+                    block_id="b1_open_app",
+                    kind="atomic_step",
+                    atomic_action="launch_app",
+                    title=f"📱 Открыть приложение {entry_point}",
+                    params={"package": entry_point, "screen_hint": ""},
+                )
+            )
+        else:
+            blocks.append(
+                PipelineBlock(
+                    block_id="b1_open_site",
+                    kind="atomic_step",
+                    atomic_action="launch_app",
+                    title=f"🌐 Открыть {service_key}",
+                    params={"package": "com.android.chrome", "screen_hint": entry_point},
+                )
+            )
+        if revealed_drawer:
+            blocks.append(
+                PipelineBlock(
+                    block_id="b2_open_burger_menu",
+                    kind="atomic_step",
+                    atomic_action="human_tap",
+                    title="☰ Открыть мобильное меню навигации",
+                    params={"target_text": "☰"},
+                )
+            )
+        return blocks
+
     async def process_turn(self, req: ScenarioChatRequest) -> ScenarioChatTurnResult:
         dev_id = (req.device_id or "").strip() or "*"
         clean_prompt = req.prompt.strip()
@@ -473,11 +565,16 @@ class ChatScenarioArchitect:
                     active_blocks = [b.model_copy(deep=True) for b in msg.blocks]
                     break
 
-        eff_mode = self._resolve_effective_mode(
-            req.mode,
-            clean_prompt,
-            prior_messages,
-            active_blocks,
+        explore_target = _detect_explore_interface_target(clean_prompt)
+        eff_mode: ScenarioArchitectMode = (
+            "create"
+            if explore_target is not None
+            else self._resolve_effective_mode(
+                req.mode,
+                clean_prompt,
+                prior_messages,
+                active_blocks,
+            )
         )
         self._store.append_message(
             session_id=session_id,
@@ -486,9 +583,74 @@ class ChatScenarioArchitect:
             content_ru=clean_prompt or f"[Пресет: {preset_label}]",
         )
 
-        dialogue_pairs = [
-            {"role": m.role, "text": m.content_ru[:260]} for m in prior_messages[-6:]
-        ]
+        # Handle «Изучи интерфейс ...» directly through InterfaceExplorer -> ServiceDocVault
+        if explore_target is not None and self._interface_explorer is not None:
+            driver = None
+            if self._device_registry is not None:
+                if dev_id != "*":
+                    driver = self._device_registry.get(dev_id)
+                if driver is None:
+                    devs = self._device_registry.list_devices()
+                    if devs:
+                        driver = self._device_registry.get(devs[0].device_id)
+            exp_res = await self._interface_explorer.explore(
+                target=explore_target,
+                driver=driver,
+                task_hint_ru=clean_prompt,
+            )
+            doc = exp_res.doc
+            preview_blocks = self._build_exploration_preview_blocks(
+                service_key=doc.service_key,
+                service_kind=doc.service_kind,
+                entry_point=doc.entry_point,
+                revealed_drawer=exp_res.revealed_hidden_navigation,
+            )
+            cap_list = [f"«{c.title_ru}» ({c.intent})" for c in doc.capabilities]
+            changes_exp = [
+                f"Сохранена документация сервиса `{doc.service_key}` (версия {doc.doc_version})",
+                f"Паттерн навигации: `{doc.navigation_pattern}`, экранов: {len(doc.screens)}",
+            ]
+            if cap_list:
+                changes_exp.append("Изученные маршруты: " + ", ".join(cap_list[:6]))
+            scen_name = f"Изученный интерфейс: {doc.display_name}"
+            compiled_exp = compile_block_pipeline(
+                BlockCompileRequest(
+                    id=f"explored_{int(time.time())}_{uuid.uuid4().hex[:4]}",
+                    name=scen_name,
+                    description=doc.overview_ru or exp_res.summary_ru,
+                    blocks=preview_blocks,
+                    save_to_catalog=req.save_to_catalog,
+                ),
+                registry=self._registry,
+                entity_vault=self._entity_vault,
+            )
+            self._store.append_message(
+                session_id=session_id,
+                role="assistant",
+                mode="create",
+                content_ru=exp_res.summary_ru,
+                changes_ru=changes_exp,
+                blocks=preview_blocks,
+                scenario_name=scen_name,
+                active_scenario_id=compiled_exp.scenario.id,
+                used_ai=exp_res.used_ai,
+                ai_model=exp_res.ai_model,
+                latency_ms=exp_res.latency_ms,
+            )
+            updated_exp_sess = self._store.get_session(session_id)
+            return ScenarioChatTurnResult(
+                session_id=session_id,
+                mode_used="create",
+                used_ai=exp_res.used_ai,
+                ai_model=exp_res.ai_model,
+                reply_ru=exp_res.summary_ru,
+                changes_ru=changes_exp,
+                latency_ms=exp_res.latency_ms,
+                compiled=compiled_exp,
+                messages=updated_exp_sess.messages if updated_exp_sess is not None else [],
+            )
+
+        dialogue_pairs = [{"role": m.role, "text": m.content_ru[:260]} for m in prior_messages[-6:]]
         model_label = self._modules.snapshot().ai_model
         can_call_ai = (
             bool(clean_prompt)
@@ -545,8 +707,7 @@ class ChatScenarioArchitect:
                     used_ai = True
                     final_blocks = sanitized
                     scen_name = (
-                        str(raw_resp.get("name", "")).strip()
-                        or "Сценарий AI Чат-архитектора"
+                        str(raw_resp.get("name", "")).strip() or "Сценарий AI Чат-архитектора"
                     )
                     scen_desc = str(raw_resp.get("description", "")).strip() or clean_prompt
                     reply_ru = (

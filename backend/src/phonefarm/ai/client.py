@@ -1,4 +1,6 @@
-"""OpenAI Responses & Chat Completions client with PFVF Vision, token usage & quota guard."""
+"""OpenAI Responses & Chat Completions client with PFVF Vision, Prompt Cache Key,
+token usage & quota guard.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +11,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from phonefarm.ai.cached_foundation import derive_prompt_cache_key
 from phonefarm.ai.modules import AiFailureKind
 from phonefarm.ai.telemetry import (
     AiTokenUsage,
@@ -33,7 +36,7 @@ _QUOTA_KEYWORDS: tuple[str, ...] = (
     "billing",
 )
 _OPTIONAL_TUNING_PARAMS: frozenset[str] = frozenset(
-    {"temperature", "reasoning", "reasoning_effort"}
+    {"temperature", "reasoning", "reasoning_effort", "prompt_cache_key"}
 )
 
 
@@ -145,8 +148,10 @@ def _extract_gateway_text(payload: dict[str, Any]) -> str:
 
 
 def _detect_unsupported_optional_param(status_code: int, body_text: str) -> str | None:
-    if status_code != 400:
+    if status_code not in (400, 422):
         return None
+    if "prompt_cache_key" in body_text:
+        return "prompt_cache_key"
     try:
         parsed = json.loads(body_text)
     except ValueError:
@@ -195,7 +200,7 @@ def _classify_http_error(status_code: int, body_text: str) -> AiGatewayError:
 
 
 class HttpAiGatewayClient:
-    """Async HTTP client for `/v1/responses` and `/v1/chat/completions` (+ Vision & Usage)."""
+    """Async HTTP client for `/v1/responses` and `/v1/chat/completions` (+ Vision & Cache Key)."""
 
     def __init__(
         self,
@@ -206,6 +211,7 @@ class HttpAiGatewayClient:
         protocol: AiProtocolName = "responses",
         effort: str = "",
         timeout_sec: float = 18.0,
+        enable_prompt_cache_key: bool = True,
         transport: httpx.AsyncBaseTransport | httpx.BaseTransport | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
@@ -214,6 +220,7 @@ class HttpAiGatewayClient:
         self._protocol: AiProtocolName = protocol
         self._effort = effort.strip()
         self._timeout_sec = timeout_sec
+        self._supports_prompt_cache_key = enable_prompt_cache_key
         self._async_transport: httpx.AsyncBaseTransport | None = (
             transport if isinstance(transport, httpx.AsyncBaseTransport) else None
         )
@@ -295,16 +302,23 @@ class HttpAiGatewayClient:
             if self._effort:
                 body["reasoning"] = {"effort": self._effort}
 
+        if self._supports_prompt_cache_key and system_prompt:
+            body["prompt_cache_key"] = derive_prompt_cache_key(system_prompt)
+
         try:
             async with httpx.AsyncClient(
                 timeout=self._timeout_sec,
                 transport=self._async_transport,
             ) as client:
                 resp = await client.post(endpoint, headers=headers, json=body)
-                bad_opt_param = _detect_unsupported_optional_param(resp.status_code, resp.text)
-                if bad_opt_param is not None and bad_opt_param in body:
-                    retry_body = {k: v for k, v in body.items() if k != bad_opt_param}
-                    resp = await client.post(endpoint, headers=headers, json=retry_body)
+                for _ in range(2):
+                    bad_opt_param = _detect_unsupported_optional_param(resp.status_code, resp.text)
+                    if bad_opt_param is None or bad_opt_param not in body:
+                        break
+                    if bad_opt_param == "prompt_cache_key":
+                        self._supports_prompt_cache_key = False
+                    body = {k: v for k, v in body.items() if k != bad_opt_param}
+                    resp = await client.post(endpoint, headers=headers, json=body)
         except httpx.TimeoutException as exc:
             raise AiGatewayError(
                 "unavailable",

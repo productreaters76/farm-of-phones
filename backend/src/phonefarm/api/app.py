@@ -65,6 +65,7 @@ from phonefarm.api.auth import (
     is_public_api_path,
 )
 from phonefarm.api.v3_routes import build_v3_presets_router
+from phonefarm.api.v4_routes import build_v4_service_docs_router
 from phonefarm.config import CoreSettings, load_dotenv_into_environ
 from phonefarm.dal.adb_driver import AdbDeviceDriver
 from phonefarm.dal.base import DriverKind
@@ -100,6 +101,7 @@ from phonefarm.domain.service_blocks import (
     compile_block_pipeline,
     extract_scenario_graph,
 )
+from phonefarm.domain.service_docs import ServiceDocVault
 from phonefarm.engine.incidents import (
     IncidentAdvisor,
     IncidentDecisionAction,
@@ -107,6 +109,7 @@ from phonefarm.engine.incidents import (
     ScenarioIncident,
     summarize_visible_elements,
 )
+from phonefarm.engine.interface_explorer import InterfaceExplorer
 from phonefarm.engine.precheck import DynamicScenarioRebuilder, LiveStepPreCheckGuard
 from phonefarm.engine.runner import (
     RunManager,
@@ -410,6 +413,8 @@ def create_app(
     experience_store: LlmExperienceStore | None = None,
     preset_vault: ActionPresetVault | None = None,
     service_map_store: ServiceMapStore | None = None,
+    service_doc_vault: ServiceDocVault | None = None,
+    interface_explorer: InterfaceExplorer | None = None,
     precheck_guard: LiveStepPreCheckGuard | None = None,
     scenario_chat_store: ScenarioChatStore | None = None,
     registry: DeviceRegistry | None = None,
@@ -476,6 +481,11 @@ def create_app(
     active_service_map_store = service_map_store or ServiceMapStore(
         dsn=effective_pg_dsn or None,
     )
+    default_docs_export_dir = (repo_root / "artifacts" / "service_docs") if not in_pytest else None
+    active_service_doc_vault = service_doc_vault or ServiceDocVault(
+        dsn=effective_pg_dsn or None,
+        docs_export_dir=default_docs_export_dir,
+    )
     active_skills_registry = LlmSkillsRegistry.load_default()
 
     coach_supervisor = AiSupervisorAdvisor.from_settings(
@@ -537,6 +547,15 @@ def create_app(
         knowledge_base=knowledge_base,
         entity_vault=active_entity_vault,
     )
+    active_registry = registry if registry is not None else DeviceRegistry()
+    resolved_explorer_ai = ai_generator_client or getattr(coach_supervisor, "_client", None)
+    active_interface_explorer = interface_explorer or InterfaceExplorer(
+        doc_vault=active_service_doc_vault,
+        service_map_store=active_service_map_store,
+        ai_client=resolved_explorer_ai,
+        module_controller=active_module_controller,
+        ocr_engine=active_ocr,
+    )
     active_chat_store = scenario_chat_store or ScenarioChatStore(
         dsn=effective_pg_dsn or None,
     )
@@ -549,6 +568,9 @@ def create_app(
         generator=scenario_generator,
         entity_vault=active_entity_vault,
         client=ai_generator_client,
+        interface_explorer=active_interface_explorer,
+        device_registry=active_registry,
+        service_doc_vault=active_service_doc_vault,
     )
 
     app = FastAPI(
@@ -585,7 +607,6 @@ def create_app(
             )
         return await call_next(request)
 
-    active_registry = registry if registry is not None else DeviceRegistry()
     active_run_manager = (
         run_manager
         if run_manager is not None
@@ -600,6 +621,7 @@ def create_app(
             preset_vault=active_preset_vault,
             precheck_guard=active_precheck_guard,
             service_map_store=active_service_map_store,
+            service_doc_vault=active_service_doc_vault,
             apps_dir=active_apps_dir,
         )
     )
@@ -614,6 +636,8 @@ def create_app(
     app.state.experience_store = active_experience_store
     app.state.preset_vault = active_preset_vault
     app.state.service_map_store = active_service_map_store
+    app.state.service_doc_vault = active_service_doc_vault
+    app.state.interface_explorer = active_interface_explorer
     app.state.skills_registry = active_skills_registry
     app.state.precheck_guard = active_precheck_guard
     app.state.json_block_catalog = json_block_catalog
@@ -631,6 +655,13 @@ def create_app(
     app.state.apps_dir = active_apps_dir
 
     app.include_router(build_v3_presets_router(active_preset_vault, active_service_map_store))
+    app.include_router(
+        build_v4_service_docs_router(
+            doc_vault=active_service_doc_vault,
+            explorer=active_interface_explorer,
+            device_registry=active_registry,
+        )
+    )
 
     @app.get("/api/health")
     async def get_health() -> dict[str, Any]:
@@ -942,6 +973,7 @@ def create_app(
         deleted = active_chat_store.delete_session(session_id)
         return {"status": "ok", "deleted": deleted}
 
+    @app.post("/api/scenarios/chat", include_in_schema=False)
     @app.post("/api/ai/scenario-chat")
     async def post_scenario_chat_turn(req: ScenarioChatRequest) -> ScenarioChatTurnResponse:
         try:
