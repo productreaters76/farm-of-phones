@@ -259,6 +259,10 @@ class RunState(BaseModel):
     error_message: str | None = None
     pause_on_error: bool = False
     operator_message: str | None = None
+    operator_question_ru: str | None = None
+    ai_visual_diagnosis_ru: str | None = None
+    ai_attempted_actions: list[str] = Field(default_factory=list)
+    last_operator_guidance_verified: bool | None = None
     active_incident_id: str | None = None
     variables: dict[str, str] = Field(default_factory=dict)
     logs: list[RunLogEntry] = Field(default_factory=list)

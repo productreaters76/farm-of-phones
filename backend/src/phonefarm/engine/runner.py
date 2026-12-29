@@ -86,6 +86,10 @@ from phonefarm.engine.incidents import (
     detect_active_security_widget,
     is_protected_security_widget,
 )
+from phonefarm.engine.operator_teaching import (
+    CompiledOperatorGuidance,
+    compile_operator_guidance,
+)
 from phonefarm.engine.precheck import (
     LiveStepPreCheckGuard,
     build_dynamic_rebuild_record,
@@ -155,6 +159,10 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
         self._compiled_step_presets: dict[str, AtomicActionPreset] = {}
         self._seen_snapshot_ids: set[str] = set()
         self._last_causal_action_id: str = ""
+        self.pending_operator_guidance: str = ""
+        self.pending_guided_preset: AtomicActionPreset | None = None
+        self.pending_patched_selector: dict[str, Any] | None = None
+        self._ai_attempted_per_step: dict[int, list[str]] = {}
 
     def _record_live_snapshot(
         self,
@@ -324,6 +332,154 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
             return "rebuilt"
 
         return "proceed"
+
+    async def _diagnose_incident_for_operator(
+        self,
+        incident: Any,
+        *,
+        idx: int,
+    ) -> tuple[str, str]:
+        attempted = list(self._ai_attempted_per_step.get(idx, []))
+        diag_fn = getattr(self.incident_advisor, "diagnose_for_operator", None)
+        if callable(diag_fn):
+            res = await diag_fn(
+                incident,
+                attempted_actions=attempted,
+                pfvf_frame=self.driver.latest_frame,
+            )
+            if isinstance(res, tuple) and len(res) == 2:
+                return str(res[0]), str(res[1])
+        vis_txt = ", ".join(incident.visible_elements_sample[:6]) or "нет элементов"
+        tried_txt = "; ".join(attempted) if attempted else "автопоиск селектора"
+        diag = f"На экране видны: {vis_txt}. Попытки AI: {tried_txt}."
+        quest = (
+            f"Подскажите, какое действие выполнить для шага «{incident.step_id}» "
+            "(агент повторит, перепроверит и при успехе запомнит для сервиса)?"
+        )
+        return diag, quest
+
+    async def _replay_and_verify_operator_guidance(
+        self,
+        *,
+        idx: int,
+        step: ScenarioStep,
+        compiled_g: CompiledOperatorGuidance,
+    ) -> tuple[bool, str | None, str]:
+        applied_temp_override = False
+        try:
+            if compiled_g.navigate_back:
+                await self.driver.press_key("back")
+                await self.scaled_sleep_ms(220)
+            if compiled_g.swipe_direction is not None:
+                await self._perform_healing_swipe(
+                    idx=idx,
+                    step_id=step.id,
+                    direction=compiled_g.swipe_direction,
+                )
+            for pre_p in compiled_g.prerequisite_presets:
+                p_steps = pre_p.to_scenario_steps(
+                    block_id=step.block_id,
+                    block_title=step.block_title,
+                    service_id=step.service_id,
+                    fault_policy="stop_on_error",
+                )
+                for p_st in p_steps:
+                    if isinstance(p_st, (HumanTapStep, HumanTypeStep, WaitForElementStep)):
+                        p_st = p_st.model_copy(update={"timeout_ms": min(p_st.timeout_ms, 1200)})
+                    await self.execute_step(idx, p_st)
+
+            if compiled_g.patched_selector is not None:
+                ov = self.apply_runtime_step_override(
+                    idx=idx,
+                    patched_selector=compiled_g.patched_selector,
+                    reason=f"Совет оператора: {compiled_g.raw_guidance_ru}",
+                )
+                applied_temp_override = ov is not None
+
+            target_step = self.runtime_steps[idx]
+            jump_target = await self.execute_step(idx, target_step)
+            if applied_temp_override:
+                self._finalize_pending_step_override_success(idx, target_step)
+            return True, jump_target, ""
+        except Exception as replay_exc:
+            if applied_temp_override:
+                self._rollback_pending_step_override_failure(idx, replay_exc)
+            return False, None, str(replay_exc)
+
+    def _commit_verified_operator_teaching(
+        self,
+        *,
+        idx: int,
+        step: ScenarioStep,
+        compiled_g: CompiledOperatorGuidance,
+    ) -> None:
+        dom = self._resolve_guard_service_domain(step) or self._infer_step_domain(step)
+        target_key = dom
+        entry_pt = ""
+        for st in self.runtime_steps:
+            if isinstance(st, LaunchAppStep):
+                pkg = render_template(st.package, self.state.variables).strip()
+                hint = (
+                    render_template(st.screen_hint, self.state.variables).strip()
+                    if st.screen_hint
+                    else ""
+                )
+                if pkg and pkg != "com.android.chrome" and not target_key:
+                    target_key = f"app:{pkg}"
+                    entry_pt = pkg
+                elif hint.startswith(("http://", "https://")) and not entry_pt:
+                    entry_pt = hint
+                    if not target_key:
+                        target_key = normalize_service_domain(hint)
+
+        if self.preset_vault is not None and compiled_g.prerequisite_presets:
+            self.preset_vault.record_verified_presets(
+                compiled_g.prerequisite_presets,
+                source="operator",
+            )
+
+        if self.experience_store is not None and dom:
+            self.experience_store.record_outcome(
+                service_domain=dom,
+                step_suffix=_extract_step_suffix(step.id, step.block_id),
+                action_kind="operator_verified",
+                outcome="success",
+                selector=compiled_g.patched_selector,
+                screen_signature=compute_screen_signature(self.driver.latest_hierarchy),
+                detail_ru=f"Проверенный совет оператора: {compiled_g.raw_guidance_ru}",
+            )
+
+        if not target_key or target_key == "generic":
+            return
+
+        note_summary = (
+            f"Шаг «{step.id}»: подтверждён совет оператора — «{compiled_g.raw_guidance_ru}»"
+        )
+        if self.service_doc_vault is not None:
+            self.service_doc_vault.append_operator_note(target_key, note_summary)
+
+        if self.procedural_memory is not None:
+            full_presets: list[AtomicActionPreset] = []
+            for s_idx, st in enumerate(self.runtime_steps):
+                if st.branch_only:
+                    continue
+                if s_idx == idx:
+                    full_presets.extend(compiled_g.prerequisite_presets)
+                conv = step_to_atomic_preset(st)
+                if conv is not None:
+                    full_presets.append(conv)
+            if not full_presets:
+                full_presets = list(compiled_g.prerequisite_presets)
+            intent = normalize_action_intent(f"{self.scenario.name} {self.scenario.description}")
+            self.procedural_memory.remember_procedure(
+                target=target_key,
+                action_intent=intent,
+                title_ru=self.scenario.name,
+                presets=full_presets,
+                trigger_queries=[self.scenario.name],
+                entry_point=entry_pt,
+                source="operator_verified",
+            )
 
     def _persist_verified_procedural_memory_after_run(self) -> None:
         if self.procedural_memory is None or not self.auto_persist_overrides:
@@ -1441,6 +1597,10 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
                         )
                     elif can_try_tier2 and ai_attempts_per_step.get(idx, 0) < 2:
                         advice = await self._query_incident_advisor(incident)
+                        self._ai_attempted_per_step.setdefault(idx, []).append(
+                            f"{advice.action}: "
+                            f"{advice.reason or advice.target_text or 'попытка AI'}"
+                        )
 
                         if advice.action == "navigate_back_and_retry":
                             ai_attempts_per_step[idx] = ai_attempts_per_step.get(idx, 0) + 1
@@ -1689,57 +1849,196 @@ class _ActiveRunContext(_BaseRunExecutionMixin):
                         )
                         raise
 
-                    self.state.active_tier = "tier3_operator"
-                    self.state.status = "paused_operator"
-                    self.state.pause_reason = (
-                        "security_gate"
-                        if incident.requires_human_security_gate
-                        else "incident_escalation"
-                    )
-                    self.state.active_incident_id = incident.incident_id
-                    gate_prefix = (
-                        f"🛡️ {incident.security_gate_hint_ru} "
-                        if incident.security_gate_hint_ru
-                        else ""
-                    )
-                    self.state.operator_message = (
-                        f"{gate_prefix}Нештатная ситуация на шаге "
-                        f"{idx + 1}/{self.state.total_steps} "
-                        f"«{step.id}»: {exc}. Выполните ручное действие на экране смартфона "
-                        "(клик + печать с клавиатуры ПК) и выберите решение."
-                    )
-                    self.pending_decision = None
-                    self.pending_decision_note = ""
-                    self.resume_event.clear()
-                    self.add_log("warning", self.state.operator_message, step.id)
-                    self.registry.publish_event(
-                        {
-                            "event": "run.incident",
-                            "run_id": self.state.run_id,
-                            "device_id": self.state.device_id,
-                            "incident": incident.model_dump(),
-                        }
-                    )
-                    self.broadcast_status()
-                    await self.checkpoint()
+                    operator_verified_next_idx: int | None = None
+                    operator_verified_explicit = False
+                    extra_feedback_prefix = ""
+                    while True:
+                        diag_ru, quest_ru = await self._diagnose_incident_for_operator(
+                            incident,
+                            idx=idx,
+                        )
+                        attempted_list = list(self._ai_attempted_per_step.get(idx, []))
+                        enriched = self.incident_store.enrich_for_operator(
+                            incident.incident_id,
+                            ai_visual_diagnosis_ru=diag_ru,
+                            ai_attempted_actions=attempted_list,
+                            operator_question_ru=quest_ru,
+                        )
+                        if enriched is not None:
+                            incident = enriched
 
-                    decision: IncidentDecisionAction = self.pending_decision or "retry_step"
-                    note = self.pending_decision_note
-                    self.pending_decision = None
-                    self.pending_decision_note = ""
-                    self.state.active_incident_id = None
-                    self.state.operator_message = None
-                    self.state.pause_reason = None
-                    self.state.security_hint_ru = None
-                    self.state.active_tier = "tier1_algorithm"
-                    self.broadcast_status()
+                        self.state.active_tier = "tier3_operator"
+                        self.state.status = "paused_operator"
+                        self.state.pause_reason = (
+                            "security_gate"
+                            if incident.requires_human_security_gate
+                            else "incident_escalation"
+                        )
+                        self.state.active_incident_id = incident.incident_id
+                        self.state.ai_visual_diagnosis_ru = diag_ru
+                        self.state.ai_attempted_actions = attempted_list
+                        self.state.operator_question_ru = quest_ru
+                        gate_prefix = (
+                            f"🛡️ {incident.security_gate_hint_ru} "
+                            if incident.security_gate_hint_ru
+                            else ""
+                        )
+                        self.state.operator_message = (
+                            f"{extra_feedback_prefix}{gate_prefix}Нештатная ситуация на шаге "
+                            f"{idx + 1}/{self.state.total_steps} «{step.id}»: {exc}. "
+                            f"{quest_ru}"
+                        )
+                        self.pending_decision = None
+                        self.pending_decision_note = ""
+                        self.pending_operator_guidance = ""
+                        self.pending_guided_preset = None
+                        self.pending_patched_selector = None
+                        self.resume_event.clear()
+                        self.add_log("warning", self.state.operator_message, step.id)
+                        self.registry.publish_event(
+                            {
+                                "event": "run.incident",
+                                "run_id": self.state.run_id,
+                                "device_id": self.state.device_id,
+                                "incident": incident.model_dump(),
+                            }
+                        )
+                        self.broadcast_status()
+                        await self.checkpoint()
 
-                    self.incident_store.resolve_incident(
-                        incident.incident_id,
-                        decision=decision,
-                        resolved_by="human_operator",
-                        note=note,
-                    )
+                        decision: IncidentDecisionAction = self.pending_decision or "retry_step"
+                        note = self.pending_decision_note
+                        op_guidance = self.pending_operator_guidance
+                        op_preset = self.pending_guided_preset
+                        op_patch = self.pending_patched_selector
+                        self.pending_decision = None
+                        self.pending_decision_note = ""
+                        self.pending_operator_guidance = ""
+                        self.pending_guided_preset = None
+                        self.pending_patched_selector = None
+                        self.state.active_incident_id = None
+                        self.state.operator_message = None
+                        self.state.operator_question_ru = None
+                        self.state.ai_visual_diagnosis_ru = None
+                        self.state.pause_reason = None
+                        self.state.security_hint_ru = None
+                        self.state.active_tier = "tier1_algorithm"
+                        self.broadcast_status()
+
+                        has_teaching_input = bool(
+                            op_guidance.strip() or op_preset is not None or op_patch is not None
+                        )
+                        if has_teaching_input and decision not in ("skip_step", "fail_run"):
+                            step_dom = self._resolve_guard_service_domain(
+                                step
+                            ) or self._infer_step_domain(step)
+                            compiled_g = compile_operator_guidance(
+                                operator_guidance=op_guidance,
+                                service_domain=step_dom,
+                                guided_preset=op_preset,
+                                patched_selector=op_patch,
+                            )
+                            if (
+                                compiled_g.blocked_security_widget
+                                or not compiled_g.has_executable_plan
+                            ):
+                                fail_reason = (
+                                    compiled_g.blocked_reason_ru
+                                    or "Не удалось выделить кнопку или селектор из подсказки"
+                                )
+                                self.state.last_operator_guidance_verified = False
+                                self.incident_store.record_operator_guidance_attempt(
+                                    incident.incident_id,
+                                    guidance_ru=op_guidance,
+                                    verified=False,
+                                )
+                                extra_feedback_prefix = (
+                                    f"⚠️ Совет оператора не применён ({fail_reason}). "
+                                )
+                                continue
+
+                            (
+                                ok_rep,
+                                jump_rep,
+                                rep_err,
+                            ) = await self._replay_and_verify_operator_guidance(
+                                idx=idx,
+                                step=step,
+                                compiled_g=compiled_g,
+                            )
+                            self.state.last_operator_guidance_verified = ok_rep
+                            self.incident_store.record_operator_guidance_attempt(
+                                incident.incident_id,
+                                guidance_ru=op_guidance or "JSON-пресет оператора",
+                                verified=ok_rep,
+                            )
+                            if not ok_rep:
+                                self.add_log(
+                                    "warning",
+                                    f"[{idx + 1}/{self.state.total_steps}] ❌ Перепроверка совета "
+                                    f"оператора («{op_guidance}») не прошла ({rep_err}) — "
+                                    "в память сервиса НЕ записано, запрашиваю уточнение.",
+                                    step.id,
+                                )
+                                extra_feedback_prefix = (
+                                    f"❌ Совет «{op_guidance}» проверен, "
+                                    f"но шаг не прошёл ({rep_err}). "
+                                )
+                                continue
+
+                            self._commit_verified_operator_teaching(
+                                idx=idx,
+                                step=step,
+                                compiled_g=compiled_g,
+                            )
+                            self.incident_store.resolve_incident(
+                                incident.incident_id,
+                                decision=decision,
+                                resolved_by="human_operator",
+                                note=f"Проверено и сохранено в память сервиса: {op_guidance}",
+                            )
+                            self.add_log(
+                                "success",
+                                f"[{idx + 1}/{self.state.total_steps}] ✅ Совет оператора "
+                                f"(«{op_guidance}») повторен, перепроверен и сохранён "
+                                "в постоянную память сервиса!",
+                                step.id,
+                            )
+                            if graph_enabled and jump_rep is not None:
+                                operator_verified_next_idx = self._resolve_jump_index(jump_rep)
+                                operator_verified_explicit = True
+                            else:
+                                skip_bo_op = not (graph_enabled and step.branch_only)
+                                operator_verified_next_idx = self._next_linear_index(
+                                    idx,
+                                    skip_branch_only=skip_bo_op,
+                                )
+                                operator_verified_explicit = False
+                            break
+
+                        self.incident_store.resolve_incident(
+                            incident.incident_id,
+                            decision=decision,
+                            resolved_by="human_operator",
+                            note=note,
+                        )
+                        break
+
+                    if operator_verified_next_idx is not None:
+                        target_id_op = (
+                            COMPLETE_STEP_ID
+                            if operator_verified_next_idx >= len(self.runtime_steps)
+                            else self.runtime_steps[operator_verified_next_idx].id
+                        )
+                        self.record_transition(
+                            step.id,
+                            target_id_op,
+                            "linear",
+                            "Обучено и проверено оператором",
+                        )
+                        idx = operator_verified_next_idx
+                        came_from_explicit_jump = operator_verified_explicit
+                        continue
 
                     if decision == "retry_step":
                         self.add_log(
@@ -2109,6 +2408,9 @@ class RunManager:
         *,
         decision: IncidentDecisionAction = "retry_step",
         note: str = "",
+        operator_guidance: str = "",
+        guided_preset: AtomicActionPreset | None = None,
+        patched_selector: dict[str, Any] | None = None,
     ) -> RunState:
         ctx = self._runs.get(run_id)
         if ctx is None:
@@ -2116,6 +2418,9 @@ class RunManager:
         if ctx.state.status in ("paused", "paused_operator"):
             ctx.pending_decision = decision
             ctx.pending_decision_note = note.strip()
+            ctx.pending_operator_guidance = operator_guidance.strip()
+            ctx.pending_guided_preset = guided_preset
+            ctx.pending_patched_selector = patched_selector
             ctx.state.status = "running"
             ctx.state.active_tier = "tier1_algorithm"
             ctx.state.pause_reason = None

@@ -46,7 +46,6 @@ class CachedFoundationArtifact(BaseModel):
 
 
 def _estimate_token_count(text: str) -> int:
-    # Conservative token heuristic (~3.8 UTF-8 chars per token for mixed EN/RU Markdown)
     if not text:
         return 0
     return max(1, int(len(text) / 3.8))
@@ -96,14 +95,14 @@ def build_cached_task_envelope(
     1. `scoped_service_context` (ONLY the target `service_key`, enabling secondary cache hits
        across consecutive calls on the same service without O(N) multi-service bloat);
     2. `task_role` & `response_schema_hint`;
-    3. `live_task_payload` (dynamic screen elements, user goal, and delta at the very end).
+    3. top-level `task_payload` fields (dynamic screen elements, user goal, and delta at tail).
     """
     foundation = load_universal_cached_foundation()
     envelope: dict[str, Any] = {
         "scoped_service_context": service_context or {},
         "task_role": task_role,
         "response_schema_hint": response_schema_hint,
-        "live_task_payload": task_payload,
+        **task_payload,
     }
     user_prompt = json.dumps(envelope, ensure_ascii=False, sort_keys=False)
     return foundation.system_prompt, user_prompt

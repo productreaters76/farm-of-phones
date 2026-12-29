@@ -701,6 +701,7 @@ class _BaseRunExecutionMixin:
             visible_elements_sample=visible_sample,
             hierarchy=hierarchy,
             ocr_texts=ocr_texts,
+            pfvf_frame=self.driver.latest_frame,
         )
 
     def _match_selector_in_snapshot(

@@ -14,6 +14,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from phonefarm.ai.cached_foundation import build_cached_task_envelope
 from phonefarm.ai.client import AiGatewayError, AiStructuredClient, HttpAiGatewayClient
 from phonefarm.ai.experience import LlmExperienceStore
 from phonefarm.ai.modules import RuntimeModuleController
@@ -278,32 +279,6 @@ class AiSupervisorAdvisor:
                 reason_ru="На экране активна проверка безопасности (CAPTCHA / 2FA).",
             )
 
-        skills_section = self._skills.render_prompt_section("precheck_rebuilder")
-        system_prompt = (
-            "You are PhoneFarm Autonomous Screen Pre-Check & Causal Action Tree Controller.\n"
-            f"{skills_section}\n\n"
-            "Before executing `step_id`, the target form or button is NOT visible on the current "
-            "mobile snapshot. Inspect `visible_elements` and `current_url_bar`. "
-            "Allowed preset `kind` values: `open_navigation_drawer`, `find_and_tap`, "
-            "`scroll_and_scan`, `wait_page_ready`, `operator_gate`. "
-            "Respond ONLY with JSON:\n"
-            "{\n"
-            '  "decision": "inject_presets" | "none",\n'
-            '  "reason_ru": "<short Russian explanation>",\n'
-            '  "injected_presets": [\n'
-            "    {\n"
-            '      "preset_id": "<unique_id>",\n'
-            '      "kind": "open_navigation_drawer" | "find_and_tap" | "scroll_and_scan",\n'
-            '      "intent": "<intent>",\n'
-            '      "title_ru": "<Russian title>",\n'
-            '      "service_domain": "<domain>",\n'
-            '      "requires_capability": null | "<parent_capability>",\n'
-            '      "unlocks_capabilities": ["<unlocked_capability>"],\n'
-            '      "params": {"target_text": "<optional text>", "timeout_ms": 4000}\n'
-            "    }\n"
-            "  ]\n"
-            "}"
-        )
         payload: dict[str, Any] = {
             "step_id": step_id,
             "step_title": step_title,
@@ -318,13 +293,24 @@ class AiSupervisorAdvisor:
                 service_domain,
                 _extract_step_suffix_from_id(step_id),
             )
+        system_prompt, user_prompt_str = build_cached_task_envelope(
+            task_role="precheck_rebuilder",
+            response_schema_hint=(
+                '{"decision": "inject_presets"|"none", "reason_ru": "...", '
+                '"injected_presets": [{"preset_id": "...", "kind": "open_navigation_drawer"|'
+                '"find_and_tap"|"scroll_and_scan", "intent": "...", "title_ru": "...", '
+                '"service_domain": "...", "params": {"target_text": "..."}}]}'
+            ),
+            service_context={"service_domain": service_domain} if service_domain else {},
+            task_payload=payload,
+        )
         frame_for_ai = pfvf_frame if self._modules.ai_vision_enabled else None
 
         t0 = time.monotonic()
         try:
             raw = await self._client.complete_json(
                 system_prompt=system_prompt,
-                user_prompt=json.dumps(payload, ensure_ascii=False),
+                user_prompt=user_prompt_str,
                 pfvf_frame=frame_for_ai,
             )
         except AiGatewayError as exc:
@@ -408,22 +394,6 @@ class AiSupervisorAdvisor:
             }
             for i, st in enumerate(scenario.steps[:24])
         ]
-        system_prompt = (
-            "You are PhoneFarm Scenario Coach. Give 2 to 4 concise, practical Russian tips to "
-            "make this mobile automation scenario faster and more reliable (e.g., better "
-            "resource_id selectors, hiding Gboard keyboard, active session branching, condition "
-            "blocks). Strict rule: NEVER advise bypassing or auto-solving CAPTCHA, anti-bot "
-            "challenges, or 2FA — always recommend pause_for_operator (human-in-the-loop) for "
-            "security gates. Allowed `condition_type` values are strictly: "
-            "text_contains, text_not_contains, resource_id_exists, package_is, "
-            "ocr_text_contains, ai_context_check. Respond ONLY with JSON:\n"
-            "{\n"
-            '  "summary_ru": "<1 short Russian sentence>",\n'
-            '  "tips": ["<tip 1 in Russian>", "<tip 2 in Russian>"],\n'
-            '  "suggested_condition_patch": null | {"condition_type": "<allowed_type>", '
-            '"condition_value": "<val>"}\n'
-            "}"
-        )
         user_payload = {
             "scenario_id": scenario.id,
             "scenario_name": scenario.name,
@@ -433,6 +403,15 @@ class AiSupervisorAdvisor:
             "screen_package": screen_package,
             "visible_elements": (visible_elements or [])[:20],
         }
+        system_prompt, user_prompt_str = build_cached_task_envelope(
+            task_role="scenario_coach",
+            response_schema_hint=(
+                '{"summary_ru": "...", "tips": ["..."], "suggested_condition_patch": '
+                'null | {"condition_type": "text_contains|text_not_contains|resource_id_exists|'
+                'package_is|ocr_text_contains|ai_context_check", "condition_value": "..."}}'
+            ),
+            task_payload=user_payload,
+        )
         frame_for_ai = (
             pfvf_frame
             if (
@@ -449,7 +428,7 @@ class AiSupervisorAdvisor:
         try:
             raw = await self._client.complete_json(
                 system_prompt=system_prompt,
-                user_prompt=json.dumps(user_payload, ensure_ascii=False),
+                user_prompt=user_prompt_str,
                 pfvf_frame=frame_for_ai,
             )
         except AiGatewayError as exc:
@@ -536,13 +515,6 @@ class AiSupervisorAdvisor:
                 summary_ru="На экране активна проверка безопасности (CAPTCHA/2FA).",
             )
 
-        system_prompt = (
-            "You are PhoneFarm Closed-Loop Quality Auditor. Verify if the mobile screen matches "
-            "the block goal. If `id=url_bar` shows an unrelated foreign or advertising website "
-            "(e.g., `gclid=`, `doubleclick`, or a domain different from the target service in "
-            "`goal_ru`), `verified` MUST be `false`. Respond ONLY with JSON: "
-            '{"verified": true | false, "summary_ru": "<1 short Russian sentence>"}'
-        )
         payload = {
             "block_id": block_id,
             "block_title": block_title,
@@ -550,13 +522,18 @@ class AiSupervisorAdvisor:
             "screen_package": screen_package,
             "visible_elements": visible_elements[:55],
         }
+        system_prompt, user_prompt_str = build_cached_task_envelope(
+            task_role="verify_outcome",
+            response_schema_hint='{"verified": true | false, "summary_ru": "<Russian sentence>"}',
+            task_payload=payload,
+        )
         frame_for_ai = pfvf_frame if self._modules.ai_vision_enabled else None
 
         t0 = time.monotonic()
         try:
             raw = await self._client.complete_json(
                 system_prompt=system_prompt,
-                user_prompt=json.dumps(payload, ensure_ascii=False),
+                user_prompt=user_prompt_str,
                 pfvf_frame=frame_for_ai,
             )
         except AiGatewayError as exc:
@@ -616,11 +593,6 @@ class AiSupervisorAdvisor:
             )
 
         allowed_keys = list(branches.keys())
-        system_prompt = (
-            "You are PhoneFarm FSM Router. Inspect the mobile screen state and select strictly "
-            "ONE branch key from `allowed_branches`. Never invent keys. Respond ONLY with a JSON "
-            'object: {"branch": "<key>", "reason": "<brief Russian explanation>"}.'
-        )
         user_payload: dict[str, Any] = {
             "step_id": step_id,
             "goal": goal,
@@ -635,13 +607,18 @@ class AiSupervisorAdvisor:
                 url_hint,
                 _extract_step_suffix_from_id(step_id),
             )
+        system_prompt, user_prompt_str = build_cached_task_envelope(
+            task_role="fsm_branch",
+            response_schema_hint='{"branch": "<key from allowed_branches>", "reason": "..."}',
+            task_payload=user_payload,
+        )
         frame_for_ai = pfvf_frame if self._modules.ai_vision_enabled else None
 
         t0 = time.monotonic()
         try:
             raw = await self._client.complete_json(
                 system_prompt=system_prompt,
-                user_prompt=json.dumps(user_payload, ensure_ascii=False),
+                user_prompt=user_prompt_str,
                 pfvf_frame=frame_for_ai,
             )
         except AiGatewayError as exc:
@@ -725,40 +702,6 @@ class AiSupervisorAdvisor:
         domain_for_mem = incident.service_domain or current_url
 
         valid_jumps = set(allowed_step_ids or []) | {COMPLETE_STEP_ID}
-        skills_section = self._skills.render_prompt_section("supervisor_advisor")
-        system_prompt = (
-            "You are PhoneFarm Closed-Loop Feedback Controller (Tier-2 AI Supervisor).\n"
-            f"{skills_section}\n\n"
-            "Analyze why the mobile UI step failed against visible_elements. "
-            "NEVER attempt to click, solve, or bypass CAPTCHA, anti-bot widgets, or 2FA — "
-            "return `escalate_human` immediately if an unsolved security gate is present. "
-            "DOMAIN GUARD RULE: Check `id=url_bar` / `current_url_bar` against target "
-            "`service_domain` (`target_service_domain`). If `url_bar` left `service_domain` to "
-            "a foreign or advertising website (e.g., `gclid=`, `doubleclick`, or an unrelated "
-            "landing page), NEVER click buttons, language selectors, or banners on the foreign "
-            "landing page and NEVER patch selectors to match the foreign site — always choose "
-            "`navigate_back_and_retry` (or `jump_to_step` to the block's `open_login` step) to "
-            "return back to `service_domain`. "
-            "CAUSAL BURGER MENU RULE: If `Sign in` or `Create account` is missing on the landing "
-            "page and a burger menu button (`☰`, `Open navigation`, `menu-toggle`) is visible, "
-            'choose `tap_element_and_retry` with `target_text: "☰"` (or `Open navigation`) to '
-            "reveal the hidden navigation drawer first! "
-            "If still on the target `service_domain` and the target input/button has a different "
-            "selector (`resource_id`, `text`, `text_contains`, `content_desc`), prefer "
-            "`patch_step_and_retry` with `patched_selector` so the step JSON is hot-patched "
-            "cleanly. Respond ONLY with a JSON object:\n"
-            "{\n"
-            '  "action": "navigate_back_and_retry" | "patch_step_and_retry" | '
-            '"tap_element_and_retry" | "swipe_and_retry" | "jump_to_step" | "retry_step" | '
-            '"skip_step" | "escalate_human",\n'
-            '  "patched_selector": null | {"resource_id": "...", "text_contains": "..."},\n'
-            '  "target_text": "<optional visible button/banner text to dismiss or burger ☰>",\n'
-            '  "target_resource_id": "<optional Android/DOM id to tap>",\n'
-            '  "swipe_direction": "up" | "down" | "left" | "right",\n'
-            '  "goto_step_id": "<optional step_id from allowed_step_ids>",\n'
-            '  "reason": "<brief Russian explanation>"\n'
-            "}"
-        )
         user_payload: dict[str, Any] = {
             "failed_step_id": incident.step_id,
             "failed_step_action": incident.step_action,
@@ -777,13 +720,28 @@ class AiSupervisorAdvisor:
                 domain_for_mem,
                 step_suffix,
             )
+        system_prompt, user_prompt_str = build_cached_task_envelope(
+            task_role="supervisor_advisor",
+            response_schema_hint=(
+                '{"action": "navigate_back_and_retry"|"patch_step_and_retry"|'
+                '"tap_element_and_retry"|"swipe_and_retry"|"jump_to_step"|"retry_step"|'
+                '"skip_step"|"escalate_human", "patched_selector": null | {...}, '
+                '"target_text": "...", "target_resource_id": "...", '
+                '"swipe_direction": "up"|"down"|"left"|"right", '
+                '"goto_step_id": "...", "reason": "<Russian explanation>"}'
+            ),
+            service_context={"service_domain": incident.service_domain}
+            if incident.service_domain
+            else {},
+            task_payload=user_payload,
+        )
         frame_for_ai = pfvf_frame if self._modules.ai_vision_enabled else None
 
         t0 = time.monotonic()
         try:
             raw = await self._client.complete_json(
                 system_prompt=system_prompt,
-                user_prompt=json.dumps(user_payload, ensure_ascii=False),
+                user_prompt=user_prompt_str,
                 pfvf_frame=frame_for_ai,
             )
         except AiGatewayError as exc:
@@ -907,3 +865,72 @@ class AiSupervisorAdvisor:
             reason=f"AI вернул неизвестное действие «{action_raw}» — передано оператору.",
             latency_ms=latency_ms,
         )
+
+    async def diagnose_for_operator(
+        self,
+        incident: ScenarioIncident,
+        *,
+        attempted_actions: list[str],
+        pfvf_frame: bytes | None = None,
+    ) -> tuple[str, str]:
+        """Summarize screenshot + failed step for the Human Operator via cached foundation."""
+        vis_preview = ", ".join(incident.visible_elements_sample[:6]) or "элементы не распознаны"
+        tried_txt = "; ".join(attempted_actions) if attempted_actions else "прямой поиск селектора"
+        fallback_diag = (
+            f"На экране ({incident.current_url_bar or incident.screen_package or 'устройство'}) "
+            f"видны элементы: {vis_preview}. Попытки AI: {tried_txt}."
+        )
+        fallback_question = (
+            f"Как лучше выполнить шаг «{incident.step_id}» ({incident.step_action}) "
+            "на текущем экране? Подскажите кнопку/действие — агент повторит, перепроверит "
+            "и запомнит в память сервиса."
+        )
+        if (
+            incident.requires_human_security_gate
+            or self._client is None
+            or not self._modules.ai_configured
+            or self._modules.circuit_open
+        ):
+            if incident.requires_human_security_gate:
+                return (
+                    incident.security_gate_hint_ru or fallback_diag,
+                    (
+                        "Пройдите проверку безопасности вручную на экране смартфона "
+                        "и нажмите «Продолжить»."
+                    ),
+                )
+            return fallback_diag, fallback_question
+
+        sys_prompt, usr_prompt = build_cached_task_envelope(
+            task_role="operator_diagnosis",
+            response_schema_hint=(
+                '{"ai_visual_diagnosis_ru": "<what is on screenshot and why step failed>", '
+                '"operator_question_ru": "<Russian question asking operator how to proceed>"}'
+            ),
+            service_context={"service_domain": incident.service_domain}
+            if incident.service_domain
+            else {},
+            task_payload={
+                "failed_step_id": incident.step_id,
+                "failed_step_action": incident.step_action,
+                "error_message": incident.error_message,
+                "current_url_bar": incident.current_url_bar,
+                "visible_elements": incident.visible_elements_sample[:25],
+                "ai_attempted_actions": attempted_actions,
+            },
+        )
+        frame_for_ai = pfvf_frame if self._modules.ai_vision_enabled else None
+        t0 = time.monotonic()
+        try:
+            raw = await self._client.complete_json(
+                system_prompt=sys_prompt,
+                user_prompt=usr_prompt,
+                pfvf_frame=frame_for_ai,
+            )
+            latency_ms = int((time.monotonic() - t0) * 1000)
+            self._record_client_success(latency_ms, "ai_healing")
+            diag = str(raw.get("ai_visual_diagnosis_ru") or "").strip() or fallback_diag
+            quest = str(raw.get("operator_question_ru") or "").strip() or fallback_question
+            return diag, quest
+        except Exception:
+            return fallback_diag, fallback_question

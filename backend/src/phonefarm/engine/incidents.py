@@ -428,6 +428,14 @@ class ScenarioIncident(BaseModel):
     visible_elements_sample: list[str] = Field(default_factory=list)
     requires_human_security_gate: bool = False
     security_gate_hint_ru: str = ""
+    screenshot_captured: bool = False
+    screenshot_digest: str = ""
+    screen_signature: str = ""
+    ai_visual_diagnosis_ru: str = ""
+    ai_attempted_actions: list[str] = Field(default_factory=list)
+    operator_question_ru: str = ""
+    operator_guidance_ru: str = ""
+    operator_guidance_verified: bool | None = None
     status: Literal["pending", "resolved"] = "pending"
     decision: IncidentDecisionAction | None = None
     resolved_by: IncidentResolverKind | None = None
@@ -569,9 +577,7 @@ def compute_screen_signature(
                 continue
             b = node.bounds
             q_bounds = f"{b.left // 16},{b.top // 16},{b.right // 16},{b.bottom // 16}"
-            flags = (
-                f"{int(node.editable)}{int(node.clickable)}{int(node.checked)}"
-            )
+            flags = f"{int(node.editable)}{int(node.clickable)}{int(node.checked)}"
             parts.append(f"{short_id}|{node.class_name}|{label}|{flags}|{q_bounds}")
     if ocr_texts:
         cleaned_ocr = [t.strip().lower()[:64] for t in ocr_texts if t.strip()]
@@ -685,11 +691,10 @@ class IncidentStore:
         visible_elements_sample: list[str] | None = None,
         hierarchy: ScreenHierarchyPayload | None = None,
         ocr_texts: list[str] | None = None,
+        pfvf_frame: bytes | None = None,
     ) -> ScenarioIncident:
         elements = list(visible_elements_sample or [])
-        norm_domain = (
-            normalize_service_domain(service_domain) if service_domain.strip() else ""
-        )
+        norm_domain = normalize_service_domain(service_domain) if service_domain.strip() else ""
         if norm_domain == "generic":
             norm_domain = ""
         url_bar_val = extract_browser_url_bar(hierarchy) or extract_url_bar_from_visible_summary(
@@ -729,6 +734,9 @@ class IncidentStore:
             visible_elements_sample=elements,
             requires_human_security_gate=is_security_gate,
             security_gate_hint_ru=gate_hint or "",
+            screenshot_captured=bool(pfvf_frame),
+            screenshot_digest=(hashlib.sha256(pfvf_frame).hexdigest()[:16] if pfvf_frame else ""),
+            screen_signature=compute_screen_signature(hierarchy, ocr_texts),
             status="pending",
         )
         self._incidents[incident.incident_id] = incident
@@ -757,6 +765,46 @@ class IncidentStore:
         )
         self._incidents[incident_id] = updated
         self._append_jsonl(updated)
+        return updated
+
+    def enrich_for_operator(
+        self,
+        incident_id: str,
+        *,
+        ai_visual_diagnosis_ru: str,
+        ai_attempted_actions: list[str],
+        operator_question_ru: str,
+    ) -> ScenarioIncident | None:
+        existing = self._incidents.get(incident_id)
+        if existing is None:
+            return None
+        updated = existing.model_copy(
+            update={
+                "ai_visual_diagnosis_ru": ai_visual_diagnosis_ru.strip(),
+                "ai_attempted_actions": list(ai_attempted_actions),
+                "operator_question_ru": operator_question_ru.strip(),
+            }
+        )
+        self._incidents[incident_id] = updated
+        return updated
+
+    def record_operator_guidance_attempt(
+        self,
+        incident_id: str,
+        *,
+        guidance_ru: str,
+        verified: bool,
+    ) -> ScenarioIncident | None:
+        existing = self._incidents.get(incident_id)
+        if existing is None:
+            return None
+        updated = existing.model_copy(
+            update={
+                "operator_guidance_ru": guidance_ru.strip(),
+                "operator_guidance_verified": verified,
+            }
+        )
+        self._incidents[incident_id] = updated
         return updated
 
     def get_incident(self, incident_id: str) -> ScenarioIncident | None:

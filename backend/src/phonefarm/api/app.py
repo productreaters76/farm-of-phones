@@ -71,7 +71,11 @@ from phonefarm.dal.adb_driver import AdbDeviceDriver
 from phonefarm.dal.base import DriverKind
 from phonefarm.dal.registry import DeviceRegistry
 from phonefarm.dal.ws_driver import PfdpWebSocketDriver
-from phonefarm.domain.action_presets import ActionPresetVault, extract_presets_from_scenario
+from phonefarm.domain.action_presets import (
+    ActionPresetVault,
+    AtomicActionPreset,
+    extract_presets_from_scenario,
+)
 from phonefarm.domain.entity_vault import (
     DeviceEntityRecord,
     DomainProfileSpec,
@@ -200,6 +204,9 @@ class ResolveRunRequest(BaseModel):
 
     decision: IncidentDecisionAction = "retry_step"
     note: str = ""
+    operator_guidance: str = ""
+    guided_preset: AtomicActionPreset | None = None
+    patched_selector: dict[str, Any] | None = None
 
 
 class ProvideRunCredentialsRequest(BaseModel):
@@ -1344,6 +1351,9 @@ def create_app(
                 run_id,
                 decision=req.decision,
                 note=req.note,
+                operator_guidance=req.operator_guidance,
+                guided_preset=req.guided_preset,
+                patched_selector=req.patched_selector,
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
