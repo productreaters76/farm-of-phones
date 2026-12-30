@@ -11,16 +11,12 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import sys
 from pathlib import Path
 
-from phonefarm.config import CoreSettings, load_dotenv_into_environ
-from phonefarm.demo.visual_tour import (
-    VisualTourSafetyError,
-    run_live_ubuntu_visual_tour,
-)
 
-
-def main() -> int:
+def build_arg_parser() -> argparse.ArgumentParser:
+    """Build CLI argument parser for the manual visual tour launcher."""
     parser = argparse.ArgumentParser(
         description="Launch visible browser tour with animated cursor & click highlights on Ubuntu."
     )
@@ -40,14 +36,45 @@ def main() -> int:
         help="Demonstrate UI, PostgreSQL Vault, and Chat Architect without starting a phone run.",
     )
     parser.add_argument(
+        "--prepare-p2-captcha",
+        action="store_true",
+        help=(
+            "After live runs, start scenario 02 up to paused_operator "
+            "and hand off to the human operator."
+        ),
+    )
+    parser.add_argument(
+        "--explore-target",
+        default="https://nordelvpn.com",
+        help="Target URL or app:<package> for Step 7 live InterfaceExplorer pass (empty to skip).",
+    )
+    parser.add_argument(
         "--close-after",
         action="store_true",
         help="Close Chrome after tour completion (default keeps window open for the user).",
     )
+    return parser
+
+
+def main() -> int:
+    parser = build_arg_parser()
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[1]
+    backend_src = repo_root / "backend" / "src"
+    if backend_src.is_dir() and str(backend_src) not in sys.path:
+        sys.path.insert(0, str(backend_src))
+
+    from phonefarm.config import CoreSettings, load_dotenv_into_environ
+    from phonefarm.demo.visual_tour import (
+        VisualTourSafetyError,
+        run_live_ubuntu_visual_tour,
+    )
+
     load_dotenv_into_environ(repo_root / ".env")
+    stand_dotenv = Path.home() / "phonefarm" / ".env"
+    if stand_dotenv.is_file():
+        load_dotenv_into_environ(stand_dotenv)
     settings = CoreSettings.from_env()
 
     try:
@@ -57,6 +84,8 @@ def main() -> int:
                 dashboard_url=args.url,
                 dashboard_password=settings.dashboard_password,
                 run_live_phone_scenario=not args.skip_phone_run,
+                prepare_p2_captcha_handoff=bool(args.prepare_p2_captcha),
+                explore_target_url=str(args.explore_target),
                 keep_browser_open=not args.close_after,
             )
         )

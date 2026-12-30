@@ -792,6 +792,7 @@ export const App: React.FC = () => {
         upsertCatalogScenarioSummary(chatRes.detail);
         applyScenarioDetail(chatRes.detail);
         setAiSummaryNotice(chatRes.reply_ru);
+        void refreshPresetsAndMaps();
         if (opts.mode === "recreate") {
           setChatMode("auto");
         }

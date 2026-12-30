@@ -40,11 +40,11 @@
 - **Приёмка.** Оператор проходит виджет вручную и возобновляет сценарий через офисный Веб-дашборд `http://10.10.31.244:8765`. Сценарий отправляет форму и фиксирует `Verification Success`.
 - **Повторный запуск.** Повторное использование штатной сессии (`skip_if_active`) проверяется на аккаунте сервиса с авторизацией после раскатки на стенд Ubuntu.
 
-### P3. Усилить AI в исполнении сценариев — в работе (локально `v3.0` завершено на 100%, ожидает раскатки на стенд Ubuntu)
+### P3. Усилить AI в исполнении сценариев — в работе (`v3.0–v4.0` выкачены на стенд Ubuntu `10.10.31.244`, ожидает живого приёмочного прогона `Track 26`)
 
 - **Анализ кадров и решения.** В живых прогонах подтверждены анализ кадра PFVF и дерева UI, советник и выбор ветки из переходов сценария. Для шагов с AI предусмотрена резервная ветка при недоступности модели. [Отчёт Track 03](../artifacts/13_HYBRID_FSM_AI_SUPERVISOR_REPORT.md) · [Отчёт Track 06.B](../artifacts/19_STUDIO_STABILIZATION_AND_HIGH_FPS_STREAM_REPORT.md)
 - **Помощь при CAPTCHA.** Детекция активного виджета и передача управления оператору покрыты локальными проверками. Сквозная приёмка с человеком входит в P2. [Тесты Track 07](../backend/tests/test_track07_json_blocks_3tier_and_correctness.py)
-- **Саморемонт, пошаговая LLM-перепроверка слепков экрана, Дерево Действий в PostgreSQL и `LLM Skills` (`v3.0`).** Реализованы и запушены контур `Domain Guard САР` ([Track 07.C](./tracks/track_07c_domain_guard_cls_and_ad_hijack_20261227/plan.md)), честная сводка САР и телеметрия квот LLM ([Track 07.D](./tracks/track_07d_google_auth_sar_report_and_llm_telemetry_20261227/plan.md)), постоянная база самообучения LLM (`LlmExperienceStore` + `MonotonicImprovementRatchet` — [Track 07.E](./tracks/track_07e_sar_self_healing_persistence_and_loop_guard_20261227/plan.md)), параллельная 10-итерационная калибровка онбординга ([Track 09](./tracks/track_09_parallel_3service_onboarding_and_self_learning_20261227/plan.md)), а также полный контур `v3.0` (`Track 18..21`: атомарные JSON-пресеты `ActionPresetVault`, `LiveStepPreCheckGuard` + `DynamicScenarioRebuilder`, причинно-следственное `ServiceActionTree` `recon_first_run -> fast_mapped_run` и 6 модульных `LLM Skills` в `PhoneFarmKnowledgeBase v3.0` — [Отчёт 28](../artifacts/28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md)).
+- **Саморемонт, пошаговая LLM-перепроверка слепков экрана, Дерево Действий в PostgreSQL и `LLM Skills` (`v3.0`).** Реализованы и запушены контур `Domain Guard САР` ([Track 07.C](./tracks/track_07c_domain_guard_cls_and_ad_hijack_20261227/plan.md)), честная сводка САР и телеметрия квот LLM ([Track 07.D](./tracks/track_07d_google_auth_sar_report_and_llm_telemetry_20261227/plan.md)), постоянная база самообучения LLM (`LlmExperienceStore` + `MonotonicImprovementRatchet` — [Track 07.E](./tracks/track_07e_sar_self_healing_persistence_and_loop_guard_20261227/plan.md)), параллельная 10-итерационная калибровка онбординга ([Track 09](./tracks/track_09_parallel_3service_onboarding_and_self_learning_20261227/plan.md)), а также полный контур `v3.0` (`Track 18..21`: атомарные JSON-пресеты `ActionPresetVault`, `LiveStepPreCheckGuard` + `DynamicScenarioRebuilder`, причинно-следственное `ServiceActionTree` `recon_first_run -> fast_mapped_run` и 6 модульных `LLM Skills` в `PhoneFarmKnowledgeBase v3.0` — [Отчёт 28](../artifacts/28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md)) и `v4.0` (`Track 22..25`: `CachedPromptFoundation`, `ServiceDocVault`, `InterfaceExplorer`, `ServiceProceduralMemory`, `LinearBlockScenarioCompiler`, `OperatorGuidanceCompiler`, `DriftFullRerunOrchestrator` — [Отчёт 29](../artifacts/29_SERVICE_DOCS_PROCEDURAL_MEMORY_AND_CACHED_LINEAR_BLOCKS_V4_REPORT.md)).
 
 ---
 
@@ -184,19 +184,19 @@
 ## Очередь последовательных задач v3.0: Автономное LLM-управление по слепкам экрана, Атомарные JSON-пресеты в PostgreSQL, Дерево Действий Сервиса (`ServiceActionTree`) и `LLM Skills` (`2026-12-28`, утверждено владельцем)
 
 ### [x] Трек 18 (`Задача 1/4`): `track_18_atomic_json_presets_and_pg_vault_20261228` — Атомарные переконфигурируемые JSON-пресеты минимальных действий (`AtomicActionPreset`) с причинно-следственными связями в сценариях и хранилище успешных пресетов в PostgreSQL (`ActionPresetVault`)
-- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (0b3ab0f, PostgreSQL ActionPresetVault + AtomicActionPreset + /api/presets, 2026-12-28)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (0b3ab0f -> cf272ec, PostgreSQL ActionPresetVault + AtomicActionPreset + /api/presets, 2026-12-29)`
 - **Спецификация и план:** [spec.md](./tracks/track_18_atomic_json_presets_and_pg_vault_20261228/spec.md) | [plan.md](./tracks/track_18_atomic_json_presets_and_pg_vault_20261228/plan.md)
 
 ### [x] Трек 19 (`Задача 2/4`): `track_19_live_step_precheck_and_dynamic_rebuilder_20261228` — Пошаговая LLM-перепроверка экрана ПЕРЕД каждым шагом («нужен ли шаг / есть ли кнопка / бургер-меню `☰` / где форма») и динамическая пересборка сценария налету (эталон: мобильный `nordelvpn.com`)
-- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (b1c38be, LiveStepPreCheckGuard + DynamicScenarioRebuilder + nordelvpn.com бургер-меню ☰ и ID-less поля, 2026-12-28)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (b1c38be -> cf272ec, LiveStepPreCheckGuard + DynamicScenarioRebuilder + nordelvpn.com бургер-меню ☰ и ID-less поля, 2026-12-29)`
 - **Спецификация и план:** [spec.md](./tracks/track_19_live_step_precheck_and_dynamic_rebuilder_20261228/spec.md) | [plan.md](./tracks/track_19_live_step_precheck_and_dynamic_rebuilder_20261228/plan.md)
 
 ### [x] Трек 20 (`Задача 3/4`): `track_20_continuous_snapshots_and_service_action_map_20261228` — Постоянные слепки фреймов/UI, причинно-следственное Дерево Действий Сервиса (`ServiceActionTree`) и двухфазная Карта Навигации в PostgreSQL (`1-й прогон: глубокое изучение -> 2-й и следующие: быстрый проход по дереву/карте`)
-- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (a92285b, ServiceMapStore PG + ServiceActionTree + recon_first_run -> fast_mapped_run + /api/service-maps, 2026-12-28)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (a92285b -> cf272ec, ServiceMapStore PG + ServiceActionTree + recon_first_run -> fast_mapped_run + /api/service-maps, 2026-12-29)`
 - **Спецификация и план:** [spec.md](./tracks/track_20_continuous_snapshots_and_service_action_map_20261228/spec.md) | [plan.md](./tracks/track_20_continuous_snapshots_and_service_action_map_20261228/plan.md)
 
 ### [x] Трек 21 (`Задача 4/4`): `track_21_llm_skills_self_learning_kb_and_studio_presets_20261228` — База Знаний самообучения LLM v3.0, библиотека модульных `LLM Skills` (включая обход Дерева Действий), боевые системные промпты и UI библиотеки JSON-пресетов / Дерева Действий в студии
-- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (LlmSkillsRegistry 6 Skills + PhoneFarmKnowledgeBase v3.0 + 10-iter calibration + Studio UI пресетов/карт PG + отчёт 28, 2026-12-28)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (9c3cfae -> cf272ec, LlmSkillsRegistry 6 Skills + PhoneFarmKnowledgeBase v3.0 + 10-iter calibration + Studio UI пресетов/карт PG + отчёт 28, 2026-12-29)`
 - **Спецификация, план и сводный отчёт:** [spec.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/spec.md) | [plan.md](./tracks/track_21_llm_skills_self_learning_kb_and_studio_presets_20261228/plan.md) | [28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md](../artifacts/28_AUTONOMOUS_LLM_PRESETS_SKILLS_AND_SNAPSHOT_MAPS_REPORT.md)
 
 ---
@@ -204,17 +204,21 @@
 ## Очередь последовательных задач v4.0: Единый 100% Кешируемый Артефакт Промпта, Живая Документация Софта/Сайтов, Постоянная Процедурная Память, Готовые Линейные Сценарии из Обычных Блоков и Обучение `AI + Оператор` (`2026-12-29`, утверждено владельцем)
 
 ### [x] Трек 22 (`Задача 1/4`): `track_22_service_doc_vault_and_interface_explorer_20261229` — Единый 100% неизменяемый кешируемый артефакт промпта (`CachedPromptFoundation`, `./artifacts/30_UNIVERSAL_CACHED_LLM_FOUNDATION_PROMPT.md`, `prompt_cache_key`, `cache_hit_rate_pct`), документация нового софта/сайтов (`ServiceDocVault` в PostgreSQL + `./artifacts/service_docs/*.md`) и обход «Изучи интерфейс» (`InterfaceExplorer`)
-- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (0a7dbe6, CachedPromptFoundation + ServiceDocVault PG/MD + InterfaceExplorer, 2026-12-29)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (0a7dbe6 -> cf272ec, CachedPromptFoundation + ServiceDocVault PG/MD + InterfaceExplorer, 2026-12-29)`
 - **Спецификация и план:** [spec.md](./tracks/track_22_service_doc_vault_and_interface_explorer_20261229/spec.md) | [plan.md](./tracks/track_22_service_doc_vault_and_interface_explorer_20261229/plan.md)
 
 ### [x] Трек 23 (`Задача 2/4`): `track_23_permanent_procedural_action_memory_20261229` — Постоянная процедурная память «Как выполнять действия» (`ServiceProceduralMemory` в PostgreSQL) и компиляция изученных сервисов в готовые ЛИНЕЙНЫЕ сценарии из обычных блоков Make Studio (`LinearBlockScenarioCompiler`)
-- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (daf14a5, ServiceProceduralMemory PG + LinearBlockScenarioCompiler + /compile-linear-scenario, 2026-12-29)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (daf14a5 -> cf272ec, ServiceProceduralMemory PG + LinearBlockScenarioCompiler + /compile-linear-scenario, 2026-12-29)`
 - **Спецификация и план:** [spec.md](./tracks/track_23_permanent_procedural_action_memory_20261229/spec.md) | [plan.md](./tracks/track_23_permanent_procedural_action_memory_20261229/plan.md)
 
 ### [x] Трек 24 (`Задача 3/4`): `track_24_screenshot_ai_first_and_verified_operator_teaching_20261229` — Контур «Скриншот -> Самостоятельное решение AI (по кешированному префиксу) -> Контекстный вопрос Оператору -> Повтор и Перепроверка совета Оператора -> Запись в Память Сервиса, только если Оператор прав» (`OperatorGuidanceCompiler`)
-- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (2bb4c9c, Screenshot-First Cached AI + Replay/Double-Check Operator Teaching, 2026-12-29)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (2bb4c9c -> cf272ec, Screenshot-First Cached AI + Replay/Double-Check Operator Teaching, 2026-12-29)`
 - **Спецификация и план:** [spec.md](./tracks/track_24_screenshot_ai_first_and_verified_operator_teaching_20261229/spec.md) | [plan.md](./tracks/track_24_screenshot_ai_first_and_verified_operator_teaching_20261229/plan.md)
 
 ### [x] Трек 25 (`Задача 4/4`): `track_25_memory_drift_full_rerun_and_studio_memory_ui_20261229` — Автоматический полный перепрогон с Шага 0 через AI + Оператора при повторной ошибке на выученном месте (`DriftFullRerunOrchestrator`), `PhoneFarmKnowledgeBase v4.0` (`9 LLM Skills`, 100% единый кешируемый префикс во всех AI-модулях) и UI в Make Studio
-- **Статус:** `ЗАВЕРШЕНО ЛОКАЛЬНО И ЗАПУШЕНО В GIT (DriftFullRerunOrchestrator + KnowledgeBase v4.0 9 Skills + Make Studio UI + Отчёт 29, 2026-12-29)`
+- **Статус:** `ВЫКАЧЕНО НА БОЕВОЙ СТЕНД (cf272ec, v0.10.0 на 10.10.31.244, DriftFullRerunOrchestrator + KnowledgeBase v4.0 9 Skills + Make Studio UI + Отчёт 29, 2026-12-29)`
 - **Спецификация, план и отчёт:** [spec.md](./tracks/track_25_memory_drift_full_rerun_and_studio_memory_ui_20261229/spec.md) | [plan.md](./tracks/track_25_memory_drift_full_rerun_and_studio_memory_ui_20261229/plan.md) | [29_SERVICE_DOCS_PROCEDURAL_MEMORY_AND_CACHED_LINEAR_BLOCKS_V4_REPORT.md](../artifacts/29_SERVICE_DOCS_PROCEDURAL_MEMORY_AND_CACHED_LINEAR_BLOCKS_V4_REPORT.md)
+
+### [~] Трек 26 (`Живая визуальная демонстрация v4.0 + Боевая приёмка P2/P3/v4.0 на стенде Ubuntu`): `track_26_visual_demo_v4_and_live_stand_acceptance_20261229` — 10-шаговый визуальный тур `v4.0` в Chrome (`ActionPresetVault`, живой обход `🔍 Изучить интерфейс` `nordelvpn.com`, `🧱 Линейный сценарий`, двукратный вход `skip_if_active` и подвод `P2` к `paused_operator` для оператора)
+- **Статус:** `В РАБОТЕ — КОД И ТЕСТЫ v4.0 ЗАВЕРШЕНЫ И ЗАПУШЕНЫ В GIT (ожидает живого запуска на мониторе Ubuntu 10.10.31.244 через RustDesk 184 330 315, 2026-12-30)`
+- **Спецификация и план:** [spec.md](./tracks/track_26_visual_demo_v4_and_live_stand_acceptance_20261229/spec.md) | [plan.md](./tracks/track_26_visual_demo_v4_and_live_stand_acceptance_20261229/plan.md)
